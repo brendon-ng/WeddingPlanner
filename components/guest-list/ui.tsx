@@ -167,7 +167,15 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cn("fixed inset-x-0 top-0 z-50 flex flex-col bg-background outline-none", closing ? "animate-sheet-out" : "animate-sheet-in")}
+        className={cn(
+          "fixed inset-x-0 top-0 z-50 flex flex-col bg-background outline-none",
+          // The page is sized to the visible area, but iOS can leave a strip between that
+          // area and the keyboard (behind its floating autofill bar) and shows the layout
+          // viewport there. Extend the background past both edges so the app behind never shows.
+          "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-[100lvh] before:bg-background",
+          "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[100lvh] after:bg-background",
+          closing ? "animate-sheet-out" : "animate-sheet-in",
+        )}
         style={vv ? { top: vv.top, height: vv.height } : { bottom: 0 }}
       >
         <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)]">
