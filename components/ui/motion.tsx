@@ -13,28 +13,31 @@ const SPRING = "cubic-bezier(0.22, 1, 0.36, 1)";
  * where they are now whenever `key` changes (FLIP), so reordered rows glide
  * into place instead of jumping.
  */
-export function useFlip<T extends HTMLElement>(key: unknown) {
+export function useFlip<T extends HTMLElement>(key: unknown, { enter = true }: { enter?: boolean } = {}) {
   const ref = useRef<T>(null);
-  const prev = useRef(new Map<string, number>());
+  const prev = useRef(new Map<string, { x: number; y: number }>());
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
     const items = root.querySelectorAll<HTMLElement>("[data-flip]");
-    const next = new Map<string, number>();
-    items.forEach((el) => next.set(el.dataset.flip!, el.getBoundingClientRect().top));
+    const next = new Map<string, { x: number; y: number }>();
+    items.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      next.set(el.dataset.flip!, { x: r.left, y: r.top });
+    });
     if (!reducedMotion() && prev.current.size) {
       items.forEach((el) => {
         const before = prev.current.get(el.dataset.flip!);
         const after = next.get(el.dataset.flip!)!;
         if (before === undefined) {
-          el.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: SPRING });
-        } else if (Math.abs(before - after) > 1) {
-          el.animate([{ transform: `translateY(${before - after}px)` }, { transform: "none" }], { duration: 380, easing: SPRING });
+          if (enter) el.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: SPRING });
+        } else if (Math.abs(before.x - after.x) > 1 || Math.abs(before.y - after.y) > 1) {
+          el.animate([{ transform: `translate(${before.x - after.x}px, ${before.y - after.y}px)` }, { transform: "none" }], { duration: 380, easing: SPRING });
         }
       });
     }
     prev.current = next;
-  }, [key]);
+  }, [key, enter]);
   return ref;
 }
 
