@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, Check, CloudOff, Copy, HardDrive, Link2, Loader2, LogIn, LogOut, Mail, RefreshCw, Share, Users } from "lucide-react";
-import { cloneElement, createContext, useContext, useEffect, useId, useState } from "react";
+import { cloneElement, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,7 +10,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
 import { type CloudState, type SyncState, usePlanStore } from "./plan-store";
-import { Modal, haptic } from "./ui";
+import { Modal, haptic, revealSubmit } from "./ui";
 
 /* ---------- Opening the sign-in dialog from anywhere ---------- */
 
@@ -57,7 +57,7 @@ type Mode = "password" | "create" | "link";
 function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: string }) {
   const { cloud, actions } = usePlanStore();
   const auth = cloud.auth;
-  const formId = useId();
+  const submitRef = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<Mode>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -91,22 +91,7 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
     else void run("form", () => actions.sendEmailLink(addr), () => setLinkSent(addr));
   };
 
-  const actionLabel =
-    mode === "password" ? (
-      "Sign in"
-    ) : mode === "create" ? (
-      <>
-        Create<span className="hidden sm:inline"> account</span>
-      </>
-    ) : (
-      "Send link"
-    );
-  const action = linkSent ? undefined : (
-    <Button type="submit" form={formId} disabled={!auth || busy !== null} size="sm" className="sm:h-9 sm:px-4">
-      {busy === "form" && <Loader2 className="animate-spin" />}
-      {actionLabel}
-    </Button>
-  );
+  const actionLabel = mode === "password" ? "Sign in" : mode === "create" ? "Create account" : "Send link";
 
   const linkRequest = linkSent ? auth?.pendingLinkRequest() : null;
   const linkCode = linkRequest && auth ? auth.handoffCode(linkRequest.handoff) : null;
@@ -146,7 +131,7 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
       title={mode === "create" ? "Create account" : "Sign in"}
       subtitle={reason ?? "Keep your list in your account, open it on any device, and plan it together with your partner."}
       onClose={onClose}
-      action={action}
+      form
     >
       <div className="space-y-5">
         <Button
@@ -180,7 +165,7 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
           className="w-full"
         />
 
-        <form id={formId} onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} onFocus={(e) => revealSubmit(e.target, submitRef.current)} className="space-y-3">
           {mode === "create" && (
             <Field label="Your name" hint="Shown to your partner.">
               <Input autoComplete="name" enterKeyHint="next" value={name} onChange={(e) => setName(e.target.value)} />
@@ -243,6 +228,10 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
               <Check className="mt-0.5 size-4 shrink-0" /> {info}
             </p>
           )}
+          <Button ref={submitRef} type="submit" disabled={!auth || busy !== null} className="mt-2 h-11 w-full text-[15px] sm:h-10 sm:text-sm">
+            {busy === "form" && <Loader2 className="animate-spin" />}
+            {actionLabel}
+          </Button>
         </form>
 
         {mode !== "link" && (
@@ -352,7 +341,7 @@ function HandoffDialog({ onSignInHere }: { onSignInHere: () => void }) {
 /** Opened an email link in a browser that didn't request it: confirm the address. */
 function EmailLinkDialog() {
   const { cloud, actions } = usePlanStore();
-  const formId = useId();
+  const submitRef = useRef<HTMLButtonElement>(null);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -361,16 +350,11 @@ function EmailLinkDialog() {
       title="Finish signing in"
       subtitle="For security, confirm the email address the sign-in link was sent to."
       onClose={actions.clearEmailLinkPending}
-      action={
-        <Button type="submit" form={formId} size="sm" className="sm:h-9 sm:px-4" disabled={busy}>
-          {busy && <Loader2 className="animate-spin" />}
-          Sign in
-        </Button>
-      }
+      form
     >
       <form
-        id={formId}
         className="space-y-3"
+        onFocus={(e) => revealSubmit(e.target, submitRef.current)}
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
@@ -392,6 +376,10 @@ function EmailLinkDialog() {
             <AlertCircle className="mt-0.5 size-4 shrink-0" /> {error}
           </p>
         )}
+        <Button ref={submitRef} type="submit" className="mt-2 h-11 w-full text-[15px] sm:h-10 sm:text-sm" disabled={busy}>
+          {busy && <Loader2 className="animate-spin" />}
+          Sign in
+        </Button>
       </form>
     </Modal>
   );

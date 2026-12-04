@@ -115,6 +115,7 @@ export function Modal({
   children,
   footer,
   action,
+  form,
 }: {
   title: string;
   subtitle?: React.ReactNode;
@@ -123,6 +124,8 @@ export function Modal({
   footer?: React.ReactNode;
   /** Primary button for a form. On phones it moves to the top bar. */
   action?: React.ReactNode;
+  /** A form with its own submit button in the body: on phones, a full-screen page that stays above the keyboard. */
+  form?: boolean;
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -155,7 +158,7 @@ export function Modal({
   }, [close]);
 
   // Phone form: a full-screen page pinned to the visible area.
-  if (phone && action) {
+  if (phone && (action || form)) {
     return (
       <div
         ref={panel}
@@ -177,7 +180,7 @@ export function Modal({
           </h2>
           <div className="flex h-12 items-center justify-end pr-1">{action}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
           {subtitle && <div className="mb-5 text-sm text-muted-foreground">{subtitle}</div>}
           {children}
         </div>
@@ -216,7 +219,7 @@ export function Modal({
             <XIcon />
           </Button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
+        <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
         {(footer || action) && (
           <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
@@ -227,6 +230,23 @@ export function Modal({
       </div>
     </div>
   );
+}
+
+/**
+ * Call from a form's onFocus: once the on-screen keyboard has opened, scrolls the
+ * dialog just enough to show `button` under the focused field, without pushing
+ * the field itself out of view.
+ */
+export function revealSubmit(field: EventTarget, button: HTMLElement | null) {
+  if (!(field instanceof HTMLElement) || !button) return;
+  setTimeout(() => {
+    const box = button.closest<HTMLElement>("[data-modal-body]");
+    if (!box || document.activeElement !== field) return;
+    const c = box.getBoundingClientRect();
+    const need = button.getBoundingClientRect().bottom + 16 - c.bottom;
+    const room = field.getBoundingClientRect().top - c.top - 8;
+    if (need > 0 && room > 0) box.scrollBy({ top: Math.min(need, room), behavior: "smooth" });
+  }, 350);
 }
 
 /* ---------- Small pieces ---------- */
