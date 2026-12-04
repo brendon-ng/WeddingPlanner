@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, newId } from "@/lib/guest-list/model";
 
-import { Modal, btnGhost, btnPrimary, btnSecondary, field, input, muted } from "./ui";
+import { ICON, Icon, Modal, btnGhost, btnPrimary, btnSecondary, eyebrow, field, iconBtn, input, muted } from "./ui";
 
 type Draft = { name: string; listId: string; guests: Guest[]; note: string };
 
@@ -32,149 +32,223 @@ export function PartyForm({
       : { name: "", listId: defaultListId, guests: [blankGuest()], note: "" },
   );
   const [error, setError] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const refs = useRef(new Map<string, HTMLInputElement>());
+
+  // Focus a guest field that was just added.
+  useEffect(() => {
+    if (!focusId) return;
+    refs.current.get(focusId)?.focus();
+  }, [focusId]);
 
   const setGuest = (id: string, patch: Partial<Guest>) =>
     setDraft((d) => ({ ...d, guests: d.guests.map((g) => (g.id === id ? { ...g, ...patch } : g)) }));
 
-  const addPlusOne = () =>
-    setDraft((d) => {
-      const host = [...d.guests].reverse().find((g) => !g.plusOne && g.name.trim());
-      const name = host ? `${host.name.trim().split(/\s+/)[0]}'s plus-one` : "Plus-one";
-      return { ...d, guests: [...d.guests, { id: newId(), name, age: "adult", plusOne: true }] };
-    });
+  const addGuest = (plusOne: boolean) => {
+    const g = blankGuest();
+    if (plusOne) {
+      const host = [...draft.guests].reverse().find((x) => !x.plusOne && x.name.trim());
+      g.plusOne = true;
+      g.name = host ? `${host.name.trim().split(/\s+/)[0]}'s plus-one` : "Plus-one";
+    }
+    setDraft((d) => ({ ...d, guests: [...d.guests, g] }));
+    if (!plusOne) setFocusId(g.id);
+  };
+
+  const cleaned = draft.guests
+    .map((g) => ({ ...g, name: g.name.trim() }))
+    .filter((g) => g.name || g.plusOne)
+    .map((g) => (g.plusOne && !g.name ? { ...g, name: "Plus-one" } : g));
 
   const save = () => {
-    const guests = draft.guests
-      .map((g) => ({ ...g, name: g.name.trim() }))
-      .filter((g) => g.name || g.plusOne)
-      .map((g) => (g.plusOne && !g.name ? { ...g, name: "Plus-one" } : g));
-    if (guests.length === 0) return setError("Add at least one guest.");
+    if (cleaned.length === 0) {
+      setError("Add at least one guest by name.");
+      const first = draft.guests[0];
+      if (first) refs.current.get(first.id)?.focus();
+      return;
+    }
     const name =
       draft.name.trim() ||
-      (guests.length === 1 ? guests[0].name : guests.filter((g) => !g.plusOne).map((g) => g.name.split(/\s+/)[0]).join(" & "));
+      (cleaned.length === 1 ? cleaned[0].name : cleaned.filter((g) => !g.plusOne).map((g) => g.name.split(/\s+/)[0]).join(" & "));
     onSave({
       id: party?.id ?? newId(),
       name,
       listId: draft.listId,
-      guests,
+      guests: cleaned,
       ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
     });
   };
 
-  const size = draft.guests.filter((g) => g.name.trim() || g.plusOne).length;
-
   return (
     <Modal
-      title={party ? "Edit party" : "Add a party"}
+      title={party ? "Edit party" : "New party"}
+      subtitle={party ? undefined : "Everyone invited together. They're ranked as one."}
       onClose={onClose}
       footer={
         <>
-          <button className={btnSecondary} onClick={onClose}>
+          <button className={`${btnGhost} mr-auto`} onClick={onClose}>
             Cancel
           </button>
-          <button className={btnPrimary} onClick={save}>
-            {party ? "Save" : `Save party of ${size}`}
+          <button className={`${btnPrimary} min-w-36`} onClick={save}>
+            {party ? "Save" : cleaned.length > 0 ? `Save · party of ${cleaned.length}` : "Save"}
           </button>
         </>
       }
     >
-      <div className="space-y-5">
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">Party name</span>
+      <form
+        className="space-y-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <label className="block">
+          <span className={eyebrow}>Party name</span>
           <input
-            className={input}
+            className={`${input} mt-2`}
             value={draft.name}
             placeholder="The Smith family"
+            autoComplete="off"
+            autoCapitalize="words"
+            enterKeyHint="next"
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                refs.current.get(draft.guests[0]?.id)?.focus();
+              }
+            }}
             autoFocus={!party}
           />
-          <span className={`block text-xs ${muted}`}>Leave blank to name it after the guests.</span>
+          <span className={`mt-1.5 block text-xs ${muted}`}>Optional. Leave blank to name it after the guests.</span>
         </label>
 
         {plan.lists.length > 1 && (
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">Which list?</span>
-            <select className={input} value={draft.listId} onChange={(e) => setDraft({ ...draft, listId: e.target.value })}>
+          <div>
+            <span className={eyebrow}>On which list</span>
+            <div className="mt-2 flex flex-wrap gap-2" role="radiogroup">
               {plan.lists.map((l) => (
-                <option key={l.id} value={l.id}>
+                <button
+                  type="button"
+                  key={l.id}
+                  role="radio"
+                  aria-checked={draft.listId === l.id}
+                  onClick={() => setDraft({ ...draft, listId: l.id })}
+                  className={`min-h-11 rounded-full border px-4 text-sm font-medium transition active:scale-95 ${
+                    draft.listId === l.id ? "border-accent bg-accent-soft text-accent" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
+                  }`}
+                >
                   {l.name}
-                </option>
+                </button>
               ))}
-            </select>
-            {party && party.listId !== draft.listId && (
-              <span className={`block text-xs ${muted}`}>Moving lists means placing this party again on its new list.</span>
-            )}
-          </label>
+            </div>
+            {party && party.listId !== draft.listId && <p className={`mt-1.5 text-xs ${muted}`}>Moving lists means placing this party again on its new list.</p>}
+          </div>
         )}
 
-        <fieldset className="space-y-3">
-          <legend className="mb-1.5 text-sm font-medium">Guests invited by name</legend>
-          {draft.guests.map((g, i) => (
-            <div key={g.id} className="rounded-lg border border-stone-200 p-3 dark:border-stone-800">
-              <div className="flex gap-2">
-                <input
-                  className={input}
-                  value={g.name}
-                  aria-label={`Guest ${i + 1} name`}
-                  placeholder={g.plusOne ? "Plus-one" : i === 0 ? "Joe Smith" : "Name"}
-                  onChange={(e) => setGuest(g.id, { name: e.target.value })}
-                />
-                <button
-                  className={`${btnGhost} w-11 shrink-0 px-0`}
-                  aria-label={`Remove ${g.name || "guest"}`}
-                  onClick={() => setDraft((d) => ({ ...d, guests: d.guests.filter((x) => x.id !== g.id) }))}
-                >
-                  <span aria-hidden className="text-lg">
-                    ×
-                  </span>
-                </button>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <select
-                  className={`${field} w-auto`}
-                  value={g.age}
-                  aria-label={`Age for ${g.name || "guest"}`}
-                  onChange={(e) => setGuest(g.id, { age: e.target.value as AgeClass })}
-                >
-                  {AGE_CLASSES.map((a) => (
-                    <option key={a.value} value={a.value}>
-                      {a.label} ({a.hint})
-                    </option>
-                  ))}
-                </select>
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm">
+        <fieldset>
+          <legend className={eyebrow}>Guests</legend>
+          <ul className="mt-2 space-y-2.5">
+            {draft.guests.map((g, i) => (
+              <li key={g.id} className="animate-rise rounded-2xl border border-line bg-surface-2/50 p-2.5">
+                <div className="flex items-center gap-1.5">
                   <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-rose-700"
-                    checked={g.plusOne}
-                    onChange={(e) => setGuest(g.id, { plusOne: e.target.checked })}
+                    ref={(el) => {
+                      if (el) refs.current.set(g.id, el);
+                      else refs.current.delete(g.id);
+                    }}
+                    className={`${field} min-w-0 flex-1 bg-surface`}
+                    value={g.name}
+                    aria-label={`Guest ${i + 1} name`}
+                    placeholder={g.plusOne ? "Plus-one" : i === 0 ? "Joe Smith" : "Full name"}
+                    autoComplete="off"
+                    autoCapitalize="words"
+                    enterKeyHint={i === draft.guests.length - 1 ? "done" : "next"}
+                    onChange={(e) => {
+                      setError(null);
+                      setGuest(g.id, { name: e.target.value });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      const next = draft.guests[i + 1];
+                      if (next) refs.current.get(next.id)?.focus();
+                      else if (g.name.trim()) addGuest(false);
+                      else (e.target as HTMLInputElement).blur();
+                    }}
                   />
-                  Plus-one
-                </label>
-              </div>
-            </div>
-          ))}
-          {error && <p className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button className={btnSecondary} onClick={() => setDraft((d) => ({ ...d, guests: [...d.guests, blankGuest()] }))}>
-              + Guest
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    aria-label={`Remove ${g.name || "guest"}`}
+                    onClick={() => setDraft((d) => ({ ...d, guests: d.guests.filter((x) => x.id !== g.id) }))}
+                  >
+                    <Icon d={ICON.trash} className="h-[18px] w-[18px]" />
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <div className="flex rounded-full border border-line bg-surface p-0.5" role="radiogroup" aria-label={`Age for ${g.name || "guest"}`}>
+                    {AGE_CLASSES.map((a) => (
+                      <button
+                        type="button"
+                        key={a.value}
+                        role="radio"
+                        aria-checked={g.age === a.value}
+                        title={a.hint}
+                        onClick={() => setGuest(g.id, { age: a.value as AgeClass })}
+                        className={`min-h-11 rounded-full px-2.5 text-[13px] font-medium transition active:scale-95 sm:px-3 ${
+                          g.age === a.value ? "bg-ink text-paper" : "text-muted hover:text-ink"
+                        }`}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={g.plusOne}
+                    onClick={() => setGuest(g.id, { plusOne: !g.plusOne })}
+                    className={`inline-flex min-h-12 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition active:scale-95 ${
+                      g.plusOne ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface text-muted hover:text-ink"
+                    }`}
+                  >
+                    {g.plusOne && <Icon d={ICON.check} className="h-3.5 w-3.5" />}
+                    Plus-one
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {error && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {error}
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className={btnSecondary} onClick={() => addGuest(false)}>
+              <Icon d={ICON.plus} className="h-4 w-4" /> Guest
             </button>
-            <button className={btnSecondary} onClick={addPlusOne}>
-              + Plus-one
+            <button type="button" className={btnSecondary} onClick={() => addGuest(true)}>
+              <Icon d={ICON.plus} className="h-4 w-4" /> Plus-one
             </button>
           </div>
         </fieldset>
 
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">Note (optional)</span>
+        <label className="block">
+          <span className={eyebrow}>Note</span>
           <input
-            className={input}
+            className={`${input} mt-2`}
             value={draft.note}
-            placeholder="College roommate, invited us to theirs"
+            placeholder="College roommate · went to their wedding"
+            autoComplete="off"
+            enterKeyHint="done"
             onChange={(e) => setDraft({ ...draft, note: e.target.value })}
           />
         </label>
-      </div>
+        {/* Lets the keyboard's Go/Done key submit. */}
+        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+      </form>
     </Modal>
   );
 }

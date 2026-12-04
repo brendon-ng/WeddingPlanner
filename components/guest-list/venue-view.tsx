@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { cutoffFor, describeHeadcount, expectedAttendance, mergedOrder, normalisedShares } from "@/lib/guest-list/counting";
 import type { Plan, Settings } from "@/lib/guest-list/model";
 
-import { btnSecondary, card, field, muted } from "./ui";
+import { ICON, Icon, btnSecondary, card, eyebrow, field, haptic, iconBtn, muted } from "./ui";
 
 /** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
 export function VenueView({
@@ -38,27 +38,51 @@ export function VenueView({
 
   if (order.length === 0) {
     return (
-      <div className={`${card} p-6 text-center`}>
-        <p className="font-medium">Rank a few parties first.</p>
-        <p className={`mt-1 text-sm ${muted}`}>Then this page shows where the line falls for each venue size.</p>
+      <div className={`${card} mx-auto max-w-md p-8 text-center`}>
+        <p className="font-serif text-2xl font-semibold">Rank a few parties first</p>
+        <p className={`mt-2 text-sm ${muted}`}>Then this page shows where the line falls for each venue size.</p>
       </div>
     );
   }
 
+  const step = (d: number) => {
+    haptic(5);
+    setThroughPick(Math.min(order.length, Math.max(1, through + d)));
+  };
+
   return (
-    <div className="space-y-8">
-      <section className="space-y-3">
-        <h2 className="font-serif text-2xl">What size venue do we need?</h2>
-        <div className={`${card} space-y-4 p-4 sm:p-5`}>
-          <p className={`text-sm ${muted}`}>Drag to where you&apos;d draw the line.</p>
-          <div className="flex items-center gap-2">
-            <button
-              className={`${btnSecondary} w-11 shrink-0 px-0`}
-              aria-label="Move the line up one party"
-              disabled={through <= 1}
-              onClick={() => setThroughPick(through - 1)}
-            >
-              −
+    <div className="space-y-12">
+      <section className="space-y-4">
+        <div>
+          <p className={eyebrow}>From your cutoff</p>
+          <h1 className="mt-1.5 font-serif text-4xl font-semibold">What size venue do we need?</h1>
+        </div>
+        <div className={`${card} p-5 sm:p-7`}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="font-serif text-[64px] leading-none font-semibold tabular-nums text-accent sm:text-7xl">
+                {at?.cumulative.seats ?? 0}
+                <span className="ml-2 font-sans text-lg font-medium text-muted">seats</span>
+              </p>
+              {at && (
+                <p className={`mt-2 text-sm ${muted}`}>
+                  {describeHeadcount(at.cumulative)}
+                  {decline > 0 && ` · about ${expectedAttendance(at.cumulative.seats, decline)} attend`}
+                </p>
+              )}
+            </div>
+            {at && (
+              <p className="text-sm sm:max-w-[45%] sm:text-right">
+                <span className={muted}>
+                  Top {through} of {order.length} parties, through
+                </span>{" "}
+                <PartyLink entry={at} onOpen={onOpen} />
+              </p>
+            )}
+          </div>
+          <div className="mt-6 flex items-center gap-2">
+            <button className={`${iconBtn} border border-line`} aria-label="Move the line up one party" disabled={through <= 1} onClick={() => step(-1)}>
+              <Icon d={ICON.minus} />
             </button>
             <input
               type="range"
@@ -68,120 +92,119 @@ export function VenueView({
               onChange={(e) => setThroughPick(Number(e.target.value))}
               aria-label="Cutoff position"
               aria-valuetext={at ? `Through number ${through}, ${at.party.name}` : undefined}
-              className="h-11 min-w-0 flex-1 accent-rose-700"
+              className="h-11 min-w-0 flex-1 cursor-pointer"
             />
-            <button
-              className={`${btnSecondary} w-11 shrink-0 px-0`}
-              aria-label="Move the line down one party"
-              disabled={through >= order.length}
-              onClick={() => setThroughPick(through + 1)}
-            >
-              +
+            <button className={`${iconBtn} border border-line`} aria-label="Move the line down one party" disabled={through >= order.length} onClick={() => step(1)}>
+              <Icon d={ICON.plus} />
             </button>
           </div>
-          {at && (
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
-              <div>
-                <p className="text-4xl font-semibold tabular-nums">
-                  {at.cumulative.seats} <span className="text-lg font-normal">seats</span>
-                </p>
-                <p className={`text-sm ${muted}`}>
-                  {describeHeadcount(at.cumulative)}
-                  {decline > 0 && ` · about ${expectedAttendance(at.cumulative.seats, decline)} attend at ${decline}% declines`}
-                </p>
-              </div>
-              <p className="text-sm sm:text-right">
-                Top {through} of {order.length} parties, through{" "}
-                <PartyLink entry={at} onOpen={onOpen} />
-              </p>
-            </div>
-          )}
+          <p className="mt-1 text-center text-xs text-faint">Drag to where you&apos;d draw the line</p>
         </div>
-        {total && <p className={`text-sm ${muted}`}>Everyone ranked: {describeHeadcount(total)}. Tap any party on the List tab for its details.</p>}
+        {total && <p className={`text-sm ${muted}`}>Everyone ranked comes to {total.seats} seats: {describeHeadcount(total)}.</p>}
       </section>
 
-      <section className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <h2 className="font-serif text-2xl">Where&apos;s the line for each venue?</h2>
+      <section className="space-y-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className={eyebrow}>From your venue</p>
+            <h2 className="mt-1.5 font-serif text-4xl font-semibold">Where&apos;s the line?</h2>
+          </div>
           <form
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               addSize();
+              (document.activeElement as HTMLElement | null)?.blur();
             }}
           >
             <input
-              className={`${field} min-w-0 flex-1 sm:w-28 sm:flex-none`}
+              className={`${field} min-w-0 flex-1 sm:w-32 sm:flex-none`}
               inputMode="numeric"
-              placeholder="Seats"
+              enterKeyHint="done"
+              placeholder="Venue seats"
               aria-label="Add a venue size"
               value={newSize}
-              onChange={(e) => setNewSize(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => setNewSize(e.target.value.replace(/\D/g, "").slice(0, 5))}
             />
-            <button className={`${btnSecondary} whitespace-nowrap`} type="submit">
-              Add size
+            <button className={`${btnSecondary} whitespace-nowrap`} type="submit" disabled={!newSize}>
+              <Icon d={ICON.plus} className="h-4 w-4" /> Add
             </button>
           </form>
         </div>
-        {decline > 0 && <p className={`text-sm ${muted}`}>Assuming {decline}% of invitees decline (change on the Setup tab).</p>}
+        {decline > 0 && <p className={`text-sm ${muted}`}>Assuming {decline}% of invitees decline. Change it on the Setup tab.</p>}
         <div className="grid gap-3 md:grid-cols-2">
-          {sizes.map((size) => {
+          {sizes.map((size, i) => {
             const c = cutoffFor(order, size, decline);
             const fill = total && total.seats > 0 ? Math.min(1, c.seatsUsed / total.seats) : 0;
             return (
-              <article key={size} className={`${card} space-y-3 p-4`}>
+              <article key={size} className={`${card} animate-rise space-y-4 p-5`} style={{ animationDelay: `${i * 50}ms` }}>
                 <header className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-lg font-semibold">{size} seats</h3>
-                    <p className={`text-sm ${muted}`}>
+                    <h3 className="font-serif text-3xl leading-none font-semibold tabular-nums">
+                      {size}
+                      <span className="ml-1.5 font-sans text-sm font-medium text-muted">seats</span>
+                    </h3>
+                    <p className={`mt-1.5 text-sm ${muted}`}>
                       {c.included.length} of {order.length} parties · {c.seatsUsed} invited
-                      {decline > 0 ? ` (up to ${c.inviteBudget})` : ""}
-                      {c.seatsLeft > 0 && c.firstOut ? ` · ${c.seatsLeft} spare` : ""}
+                      {decline > 0 ? ` of ${c.inviteBudget}` : ""}
                     </p>
                   </div>
                   <button
-                    className="-mt-2 -mr-2 min-h-11 min-w-11 rounded-lg text-sm text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                    className={`${iconBtn} -mt-2 -mr-2`}
                     aria-label={`Remove ${size} seats`}
                     onClick={() => onSettings({ venueSizes: sizes.filter((s) => s !== size) })}
                   >
-                    ×
+                    <Icon d="M6 6l12 12M18 6 6 18" className="h-4 w-4" />
                   </button>
                 </header>
-                <div className="flex h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800" aria-hidden>
-                  <span className="bg-rose-600" style={{ width: `${fill * 100}%` }} />
+                <div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+                    <div className="h-full rounded-full bg-accent transition-[width] duration-700 ease-[var(--ease-out-soft)]" style={{ width: `${fill * 100}%` }} />
+                  </div>
+                  <p className="mt-1.5 text-xs text-faint">{Math.round(fill * 100)}% of everyone ranked</p>
                 </div>
-                <p className={`text-xs ${muted}`}>{Math.round(fill * 100)}% of everyone ranked</p>
                 {c.firstOut ? (
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                    <dt className={muted}>Last in</dt>
-                    <dd>{c.lastIn ? <PartyLink entry={c.lastIn} onOpen={onOpen} /> : "No one"}</dd>
-                    <dt className={muted}>First out</dt>
-                    <dd>
-                      <PartyLink entry={c.firstOut} onOpen={onOpen} /> ({c.firstOut.headcount.seats} seats)
+                  <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm">
+                    <dt className="text-faint">Last in</dt>
+                    <dd className="min-w-0">{c.lastIn ? <PartyLink entry={c.lastIn} onOpen={onOpen} /> : "No one"}</dd>
+                    <dt className="text-faint">First out</dt>
+                    <dd className="min-w-0">
+                      <PartyLink entry={c.firstOut} onOpen={onOpen} /> <span className="text-faint">· {c.firstOut.headcount.seats} seats</span>
                     </dd>
+                    {c.seatsLeft > 0 && (
+                      <>
+                        <dt className="text-faint">Spare</dt>
+                        <dd>
+                          {c.seatsLeft} {c.seatsLeft === 1 ? "seat" : "seats"}
+                          {c.couldSqueeze.length > 0 && (
+                            <span className={muted}>
+                              {" "}
+                              · could fit{" "}
+                              {c.couldSqueeze.slice(0, 2).map((e, j) => (
+                                <span key={e.party.id}>
+                                  {j > 0 && ", "}
+                                  <PartyLink entry={e} onOpen={onOpen} />
+                                </span>
+                              ))}
+                              {c.couldSqueeze.length > 2 && ` +${c.couldSqueeze.length - 2}`}
+                            </span>
+                          )}
+                        </dd>
+                      </>
+                    )}
                   </dl>
                 ) : (
-                  <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">Everyone fits, with {c.seatsLeft} seats to spare.</p>
-                )}
-                {c.couldSqueeze.length > 0 && (
-                  <p className={`text-sm ${muted}`}>
-                    Spare seats could fit:{" "}
-                    {c.couldSqueeze.slice(0, 3).map((e, i) => (
-                      <span key={e.party.id}>
-                        {i > 0 && ", "}
-                        <PartyLink entry={e} onOpen={onOpen} />
-                      </span>
-                    ))}
-                    {c.couldSqueeze.length > 3 && ` and ${c.couldSqueeze.length - 3} more`}
+                  <p className="flex items-center gap-2 rounded-xl bg-success-soft px-3 py-2 text-sm font-medium text-success">
+                    <Icon d={ICON.check} className="h-4 w-4" /> Everyone fits, {c.seatsLeft} seats to spare
                   </p>
                 )}
                 {multi && (
-                  <ul className="space-y-1 border-t border-stone-200 pt-2 text-sm dark:border-stone-800">
+                  <ul className="space-y-1.5 border-t border-line pt-3 text-sm">
                     {plan.lists.map((l) => (
                       <li key={l.id} className="flex justify-between gap-2">
                         <span>{l.name}</span>
-                        <span className={`tabular-nums ${muted}`}>
-                          {c.perList.get(l.id) ?? 0} seats · target {Math.round((shares.get(l.id) ?? 0) * 100)}%
+                        <span className="text-faint tabular-nums">
+                          {c.perList.get(l.id) ?? 0} seats · aim {Math.round((shares.get(l.id) ?? 0) * 100)}%
                         </span>
                       </li>
                     ))}
@@ -198,7 +221,10 @@ export function VenueView({
 
 function PartyLink({ entry, onOpen }: { entry: { party: { id: string; name: string }; position: number }; onOpen: (id: string) => void }) {
   return (
-    <button className="text-left font-medium text-rose-700 underline-offset-2 hover:underline dark:text-rose-300" onClick={() => onOpen(entry.party.id)}>
+    <button
+      className="-my-2 inline py-2 text-left font-medium text-accent decoration-accent/40 underline-offset-4 transition-opacity hover:underline active:opacity-60"
+      onClick={() => onOpen(entry.party.id)}
+    >
       #{entry.position} {entry.party.name}
     </button>
   );

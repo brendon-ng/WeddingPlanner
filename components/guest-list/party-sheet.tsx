@@ -3,7 +3,7 @@
 import { type MergedEntry, describeHeadcount, expectedAttendance, partyHeadcount } from "@/lib/guest-list/counting";
 import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
 
-import { Modal, SeatBadge, btnDanger, btnPrimary, btnSecondary, muted } from "./ui";
+import { ICON, Icon, Modal, SeatBadge, btnPrimary, btnSecondary, eyebrow, haptic, iconBtn, muted } from "./ui";
 
 /** Details for one party, the seats needed through it, and every way to re-rank it. */
 export function PartySheet({
@@ -29,20 +29,30 @@ export function PartySheet({
   const ranked = entry !== undefined;
   const list = plan.lists.length > 1 ? plan.lists.find((l) => l.id === party.listId)?.name : null;
   const decline = plan.settings.declinePercent;
+  const listIds = plan.ranks[party.listId] ?? [];
+  const listPos = listIds.indexOf(party.id);
   return (
     <Modal
       title={party.name}
+      subtitle={
+        <span className="flex flex-wrap items-center gap-2">
+          <SeatBadge seats={h.seats} />
+          {list && <span>{list}</span>}
+          {!ranked && <span>Not placed yet</span>}
+        </span>
+      }
       onClose={onClose}
       footer={
         <>
           <button
-            className={btnDanger}
+            className={`${iconBtn} mr-auto border border-danger/30 text-danger! hover:bg-danger-soft! hover:text-danger!`}
+            aria-label={`Delete ${party.name}`}
             onClick={() => window.confirm(`Delete ${party.name}?`) && onDelete()}
           >
-            Delete
+            <Icon d={ICON.trash} className="h-[18px] w-[18px]" />
           </button>
           <button className={btnSecondary} onClick={onEdit}>
-            Edit guests
+            <Icon d={ICON.edit} className="h-4 w-4" /> Edit
           </button>
           <button className={btnPrimary} onClick={onRerank}>
             {ranked ? "Re-rank" : "Place"}
@@ -50,52 +60,67 @@ export function PartySheet({
         </>
       }
     >
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <SeatBadge seats={h.seats} />
-          {list && <span className={`text-sm ${muted}`}>{list}</span>}
-          {!ranked && <span className={`text-sm ${muted}`}>Not ranked yet</span>}
-        </div>
-
+      <div className="space-y-6">
         {entry && (
-          <div className="rounded-xl bg-rose-50 p-4 dark:bg-rose-950/60">
-            <p className="text-sm text-rose-900 dark:text-rose-100">
-              #{entry.position}{plan.lists.length > 1 ? " overall" : ""}. To invite everyone through here you need
+          <div className="rounded-2xl bg-accent-soft p-5">
+            <p className={eyebrow}>
+              #{entry.position}
+              {plan.lists.length > 1 ? " overall" : ""} · seats through here
             </p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums text-rose-900 dark:text-rose-50">{entry.cumulative.seats} seats</p>
-            <p className="text-sm text-rose-900/80 dark:text-rose-100/80">
+            <p className="mt-2 font-serif text-5xl leading-none font-semibold tabular-nums text-accent">{entry.cumulative.seats}</p>
+            <p className="mt-2 text-sm text-ink/80">
               {describeHeadcount(entry.cumulative)}
-              {decline > 0 && ` · about ${expectedAttendance(entry.cumulative.seats, decline)} attending at ${decline}% declines`}
+              {decline > 0 && ` · about ${expectedAttendance(entry.cumulative.seats, decline)} attend at ${decline}% declines`}
             </p>
           </div>
         )}
 
-        <ul className="space-y-1.5">
-          {party.guests.map((g) => (
-            <li key={g.id} className="flex items-baseline justify-between gap-3 text-sm">
-              <span className={g.plusOne ? `italic ${muted}` : ""}>{g.name}</span>
-              <span className={`text-xs ${muted}`}>
-                {AGE_CLASSES.find((a) => a.value === g.age)?.label}
-                {g.plusOne && " · plus-one"}
-              </span>
-            </li>
-          ))}
-        </ul>
-        {party.guests.length !== h.seats && (
-          <p className={`text-xs ${muted}`}>
-            {party.guests.length} named, {h.seats} counted with your kids, infant and plus-one settings.
-          </p>
-        )}
-        {party.note && <p className={`text-sm ${muted}`}>{party.note}</p>}
+        <div>
+          <p className={eyebrow}>Guests</p>
+          <ul className="mt-2 divide-y divide-line">
+            {party.guests.map((g) => (
+              <li key={g.id} className="flex items-baseline justify-between gap-3 py-2.5 text-[15px]">
+                <span className={g.plusOne ? `italic ${muted}` : ""}>{g.name}</span>
+                <span className="text-xs text-faint">
+                  {AGE_CLASSES.find((a) => a.value === g.age)?.label}
+                  {g.plusOne && " · plus-one"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {party.guests.length !== h.seats && (
+            <p className={`mt-2 text-xs ${muted}`}>
+              {party.guests.length} named, {h.seats} counted with your kids, infant and plus-one settings.
+            </p>
+          )}
+          {party.note && <p className={`mt-3 text-sm ${muted}`}>{party.note}</p>}
+        </div>
 
         {ranked && (
-          <div className="flex flex-wrap gap-2">
-            <button className={btnSecondary} onClick={() => onNudge(-1)}>
-              ↑ Move up
-            </button>
-            <button className={btnSecondary} onClick={() => onNudge(1)}>
-              ↓ Move down
-            </button>
+          <div>
+            <p className={eyebrow}>Fine-tune</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button
+                className={btnSecondary}
+                disabled={listPos <= 0}
+                onClick={() => {
+                  haptic();
+                  onNudge(-1);
+                }}
+              >
+                <Icon d={ICON.up} className="h-4 w-4" /> Move up
+              </button>
+              <button
+                className={btnSecondary}
+                disabled={listPos < 0 || listPos >= listIds.length - 1}
+                onClick={() => {
+                  haptic();
+                  onNudge(1);
+                }}
+              >
+                <Icon d={ICON.down} className="h-4 w-4" /> Move down
+              </button>
+            </div>
           </div>
         )}
       </div>
