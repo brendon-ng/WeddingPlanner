@@ -152,7 +152,7 @@ export function PartyForm({
       footer={
         <>
           {!party && (
-            <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2.5 text-sm select-none" onMouseDown={keepFocus}>
+            <label className="mr-auto flex h-9 cursor-pointer items-center gap-2.5 text-sm select-none" onMouseDown={keepFocus}>
               <Switch checked={another} onCheckedChange={setAnother} onMouseDown={keepFocus} />
               Add another
             </label>

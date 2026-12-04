@@ -133,6 +133,7 @@ export function Modal({
   const [closing, setClosing] = useState(false);
   const phone = useIsPhone();
   const vv = useVisualViewport();
+  const keyboard = useKeyboardOpen();
 
   // Keep the latest onClose without re-running the mount effect: parents pass a new
   // function every render, and re-running it would steal focus from the field being typed in.
@@ -194,8 +195,16 @@ export function Modal({
           {children}
         </div>
         {/* A `form` page keeps its footer buttons in a bar along the bottom, above the keyboard. */}
+        {/* Slim (48px) so it takes little room above the keyboard; the home-indicator inset only applies when the keyboard is down. */}
         {footer && (
-          <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</div>
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 pt-1.5",
+              keyboard ? "pb-1.5" : "pb-[max(6px,env(safe-area-inset-bottom))]",
+            )}
+          >
+            {footer}
+          </div>
         )}
       </div>
     );
