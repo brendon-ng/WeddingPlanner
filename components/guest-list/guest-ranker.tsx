@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownUp, CheckCircle2, ChevronRight, Plus, UserPlus } from "lucide-react";
+import { ArrowDownUp, CheckCircle2, ChevronRight, FileUp, Plus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,14 @@ import { samplePlan } from "@/lib/guest-list/sample";
 
 import { AccountButton, AccountLayer } from "./account";
 import { CompareView, HintPicker } from "./compare";
+import { ImportSheet } from "./import-sheet";
 import { PartyForm } from "./party-form";
 import { PartySheet } from "./party-sheet";
 import { PlanProvider, usePlanStore } from "./plan-store";
 import { RankingView } from "./ranking-view";
 import { SetupView } from "./setup-view";
 import { AnimatedNumber, useFlip, useIndicator } from "@/components/ui/motion";
-import { PageHeader, SeatBadge, haptic } from "./ui";
+import { Logo, PageHeader, SeatBadge, haptic } from "./ui";
 import { VenueView } from "./venue-view";
 
 type Tab = "rank" | "list" | "venue" | "setup";
@@ -62,7 +63,8 @@ function RankerApp() {
   const [hintFor, setHintFor] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean; imported?: number } | null>(null);
+  const [importing, setImporting] = useState(false);
   const nav = useIndicator<HTMLUListElement>(`${tab}:${plan ? "ready" : "loading"}`);
 
   const order = useMemo(() => (plan ? mergedOrder(plan) : []), [plan]);
@@ -134,7 +136,7 @@ function RankerApp() {
   const rankedOthers = (party: Party) => (plan.ranks[party.listId] ?? []).filter((id) => id !== party.id).length;
   /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
   const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
-  const toastEntry = toast ? order.find((e) => e.party.id === toast.id) : undefined;
+  const toastEntry = toast && !toast.imported ? order.find((e) => e.party.id === toast.id) : undefined;
   const totalSeats = order[order.length - 1]?.cumulative.seats ?? 0;
   const comparing = tab === "rank" && placement !== null;
 
@@ -202,7 +204,7 @@ function RankerApp() {
                 onSkip={() => setPlacement(null)}
               />
             ) : plan.parties.length === 0 ? (
-              <Welcome onAdd={() => setForm({ party: null })} onSample={() => replace(samplePlan())} />
+              <Welcome onAdd={() => setForm({ party: null })} onImport={() => setImporting(true)} onSample={() => replace(samplePlan())} />
             ) : (
               <RankHome
                 plan={plan}
@@ -210,6 +212,7 @@ function RankerApp() {
                 totalSeats={totalSeats}
                 unranked={unranked}
                 onAdd={() => setForm({ party: null })}
+                onImport={() => setImporting(true)}
                 onPlace={place}
                 onOpen={setSheet}
                 onTab={setTab}
@@ -217,11 +220,11 @@ function RankerApp() {
             ))}
           {tab === "list" && <RankingView plan={plan} onOpen={setSheet} highlightId={toast?.id ?? null} />}
           {tab === "venue" && <VenueView plan={plan} onOpen={setSheet} onSettings={(patch) => update((p) => updateSettings(p, patch))} />}
-          {tab === "setup" && <SetupView plan={plan} />}
+          {tab === "setup" && <SetupView plan={plan} onImport={() => setImporting(true)} />}
         </div>
       </main>
 
-      {toast && toastEntry && !placement && !form && !sheetParty && !hintParty && (
+      {toast && (toastEntry || toast.imported) && !placement && !form && !sheetParty && !hintParty && !importing && (
         <div
           key={toast.key}
           role="status"
@@ -232,13 +235,22 @@ function RankerApp() {
         >
           <div className="flex items-center gap-3 rounded-lg border bg-popover py-2.5 pr-2.5 pl-3.5 text-sm shadow-lg">
             <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
-            <p className="min-w-0 flex-1 leading-snug">
-              <span className="font-medium">{toastEntry.party.name}</span> placed #{toastEntry.position}
-              <span className="block text-xs text-muted-foreground">{toastEntry.cumulative.seats} seats through here</span>
-            </p>
+            {toastEntry ? (
+              <p className="min-w-0 flex-1 leading-snug">
+                <span className="font-medium">{toastEntry.party.name}</span> placed #{toastEntry.position}
+                <span className="block text-xs text-muted-foreground">{toastEntry.cumulative.seats} seats through here</span>
+              </p>
+            ) : (
+              <p className="min-w-0 flex-1 leading-snug">
+                <span className="font-medium">
+                  Imported {toast.imported} {toast.imported === 1 ? "party" : "parties"}
+                </span>
+                <span className="block text-xs text-muted-foreground">Unranked, waiting to be placed</span>
+              </p>
+            )}
             {unranked.length > 0 ? (
               <Button size="sm" onClick={() => place(unranked[0])}>
-                Next
+                {toastEntry ? "Next" : "Start ranking"}
               </Button>
             ) : (
               <Button size="sm" variant="outline" onClick={() => setTab("list")}>
@@ -264,6 +276,19 @@ function RankerApp() {
               setForm(null);
               place(party);
             }
+          }}
+        />
+      )}
+      {importing && (
+        <ImportSheet
+          plan={plan}
+          onClose={() => setImporting(false)}
+          onImport={(apply, added) => {
+            update(apply);
+            setImporting(false);
+            setTabState("rank");
+            window.scrollTo({ top: 0 });
+            setToast({ id: "", key: Date.now(), imported: added });
           }}
         />
       )}
@@ -296,17 +321,7 @@ function RankerApp() {
   );
 }
 
-/** Two interlocking rings. */
-function Logo() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
-      <circle cx="9" cy="12" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.75" />
-      <circle cx="15" cy="12" r="5.75" fill="none" stroke="var(--color-brand)" strokeWidth="1.75" />
-    </svg>
-  );
-}
-
-function Welcome({ onAdd, onSample }: { onAdd: () => void; onSample: () => void }) {
+function Welcome({ onAdd, onImport, onSample }: { onAdd: () => void; onImport: () => void; onSample: () => void }) {
   const steps = [
     { t: "Add your parties", d: "Everyone invited together, by name, plus-ones included." },
     { t: "Answer this or that", d: "If only one could come, who? A few taps places each party." },
@@ -322,10 +337,20 @@ function Welcome({ onAdd, onSample }: { onAdd: () => void; onSample: () => void 
         <Button size="lg" onClick={onAdd}>
           <Plus /> Add your first party
         </Button>
-        <Button size="lg" variant="outline" onClick={onSample}>
-          Try a sample list
+        <Button size="lg" variant="outline" onClick={onImport}>
+          <FileUp /> Import a list
         </Button>
       </div>
+      <p className="mt-4 text-sm text-muted-foreground">
+        Just looking?{" "}
+        <button
+          type="button"
+          onClick={onSample}
+          className="rounded px-1 py-2 font-medium text-foreground underline underline-offset-4 outline-none transition-opacity focus-visible:ring-[3px] focus-visible:ring-ring/50 active:opacity-60"
+        >
+          Try a sample list
+        </button>
+      </p>
       <ol className="mt-12 grid gap-3 text-left sm:grid-cols-3">
         {steps.map((s, i) => (
           <Card key={s.t} className="animate-rise p-5" style={{ animationDelay: `${150 + i * 70}ms` }}>
@@ -345,6 +370,7 @@ function RankHome({
   totalSeats,
   unranked,
   onAdd,
+  onImport,
   onPlace,
   onOpen,
   onTab,
@@ -354,6 +380,7 @@ function RankHome({
   totalSeats: number;
   unranked: Party[];
   onAdd: () => void;
+  onImport: () => void;
   onPlace: (p: Party) => void;
   onOpen: (id: string) => void;
   onTab: (t: Tab) => void;
@@ -364,9 +391,14 @@ function RankHome({
   return (
     <div className="space-y-6">
       <PageHeader title={plan.title} description="Place each party with a few this-or-that questions.">
-        <Button variant="outline" onClick={onAdd} className="w-full sm:w-auto">
-          <UserPlus /> Add guests
-        </Button>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <Button variant="outline" onClick={onAdd}>
+            <UserPlus /> Add guests
+          </Button>
+          <Button variant="outline" onClick={onImport}>
+            <FileUp /> Import
+          </Button>
+        </div>
       </PageHeader>
 
       <Card className="overflow-hidden">

@@ -18,6 +18,11 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
 - `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`
   (plan updates), `placement.ts` (pairwise binary insertion), `counting.ts`
   (seat counts, merged order across lists by share, venue cutoffs).
+- `lib/guest-list/import.ts` reads an existing guest list (CSV, JSON, plain
+  lines) into draft parties for the import preview, forgivingly; imported
+  parties always arrive unranked. `import-format.ts` is the published format
+  and AI prompt, shown at `/import-format` (`app/import-format/`). Change the
+  parser, the format and the guide together.
 - `lib/guest-list/merge.ts` three-way merges two edited copies of a plan;
   `cloud.ts` is all Firebase calls (lazy-loaded).
 - `components/guest-list/` is the UI. `plan-store.tsx` is the only place that
