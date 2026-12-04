@@ -38,6 +38,7 @@ import {
   arrayUnion,
   collection,
   connectFirestoreEmulator,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -45,6 +46,8 @@ import {
   onSnapshot,
   query,
   runTransaction,
+  serverTimestamp,
+  setDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -161,7 +164,11 @@ export async function resetPassword(email: string): Promise<void> {
   await sendPasswordResetEmail(services().auth, email);
 }
 
-const LINK_EMAIL_KEY = "the-cutoff:link-email";
+const LINK_KEY = "the-cutoff:link-request";
+/** How long a sign-in link request is worth waiting on (Firebase links last about 6 hours). */
+const LINK_TTL = 6 * 60 * 60 * 1000;
+
+type LinkRequest = { email: string; handoff: string; at: number };
 
 function pageUrl(): string {
   const url = new URL(window.location.href);
@@ -170,11 +177,38 @@ function pageUrl(): string {
   return url.toString();
 }
 
-/** Emails a one-time sign-in link back to this page. */
+/**
+ * Emails a one-time sign-in link back to this page.
+ *
+ * People often ask on a computer and open the email on their phone. The link
+ * carries a random hand-off id: opened on another device, that device passes
+ * the link back through `loginRequests/{id}` and this page, which is listening,
+ * finishes signing in by itself (see `watchHandoff`). Opened on this device, it
+ * signs in here as usual.
+ */
 export async function sendEmailLink(email: string): Promise<void> {
-  await sendSignInLinkToEmail(services().auth, email, { url: pageUrl(), handleCodeInApp: true });
+  const handoff = newId();
+  const url = new URL(pageUrl());
+  url.searchParams.set("handoff", handoff);
+  await sendSignInLinkToEmail(services().auth, email, { url: url.toString(), handleCodeInApp: true });
   try {
-    localStorage.setItem(LINK_EMAIL_KEY, email);
+    localStorage.setItem(LINK_KEY, JSON.stringify({ email, handoff, at: Date.now() } satisfies LinkRequest));
+  } catch {}
+}
+
+/** The sign-in link this browser asked for and is still waiting on, if any. */
+export function pendingLinkRequest(): LinkRequest | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(LINK_KEY) ?? "null") as LinkRequest | null;
+    return r && Date.now() - r.at < LINK_TTL ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLinkRequest() {
+  try {
+    localStorage.removeItem(LINK_KEY);
   } catch {}
 }
 
@@ -183,27 +217,81 @@ export function isEmailLink(): boolean {
   return isSignInWithEmailLink(services().auth, window.location.href);
 }
 
-/** The address a link was requested for in this browser, if any. */
-export function rememberedLinkEmail(): string | null {
+/** A query parameter from this page's address, or from the continue URL Firebase wraps it in. */
+function linkParam(name: string): string | null {
+  const url = new URL(window.location.href);
+  const direct = url.searchParams.get(name);
+  if (direct) return direct;
+  const cont = url.searchParams.get("continueUrl");
   try {
-    return localStorage.getItem(LINK_EMAIL_KEY);
+    return cont ? new URL(cont).searchParams.get(name) : null;
   } catch {
     return null;
   }
 }
 
-export async function completeEmailLink(email: string): Promise<void> {
-  await signInWithEmailLink(services().auth, email, window.location.href);
-  try {
-    localStorage.removeItem(LINK_EMAIL_KEY);
-  } catch {}
+/**
+ * What to do with an email link this page was opened from:
+ * - "here": this browser asked for it; sign in now with the remembered address.
+ * - "handoff": another device asked for it; pass the link back to that device.
+ * - "ask": no way to tell; ask which address it was sent to.
+ */
+export function emailLinkPlan(): { kind: "here"; email: string } | { kind: "handoff"; id: string } | { kind: "ask" } {
+  const mine = pendingLinkRequest();
+  const handoff = linkParam("handoff");
+  if (mine && (!handoff || mine.handoff === handoff)) return { kind: "here", email: mine.email };
+  if (handoff) return { kind: "handoff", id: handoff };
+  return { kind: "ask" };
+}
+
+export async function completeEmailLink(email: string, link = window.location.href): Promise<void> {
+  await signInWithEmailLink(services().auth, email, link);
+  clearLinkRequest();
+  if (link === window.location.href) dropLinkParams();
+}
+
+/** Passes this page's sign-in link to the device that asked for it. */
+export async function handOffEmailLink(id: string): Promise<void> {
+  const { db } = services();
+  await setDoc(doc(db, "loginRequests", id), { link: window.location.href, at: serverTimestamp() });
   dropLinkParams();
+}
+
+/**
+ * Waits for the link to come back from another device, then signs in with it.
+ * Returns a function that stops waiting.
+ */
+export function watchHandoff(onError: (e: unknown) => void): () => void {
+  const req = pendingLinkRequest();
+  if (!req) return () => {};
+  const { db } = services();
+  const ref = doc(db, "loginRequests", req.handoff);
+  let done = false;
+  const stop = onSnapshot(
+    ref,
+    (snap) => {
+      const link = snap.exists() ? (snap.data().link as string | undefined) : undefined;
+      if (!link || done) return;
+      done = true;
+      stop();
+      completeEmailLink(req.email, link)
+        .then(() => deleteDoc(ref).catch(() => {}))
+        .catch(onError);
+    },
+    () => {
+      // Offline or not allowed: the person can still open the link on this device.
+    },
+  );
+  return () => {
+    done = true;
+    stop();
+  };
 }
 
 /** Removes the one-time code from the address bar so a reload or share doesn't reuse it. */
 export function dropLinkParams() {
   const url = new URL(window.location.href);
-  for (const k of ["apiKey", "oobCode", "mode", "lang", "continueUrl", "tenantId"]) url.searchParams.delete(k);
+  for (const k of ["apiKey", "oobCode", "mode", "lang", "continueUrl", "tenantId", "handoff"]) url.searchParams.delete(k);
   window.history.replaceState(null, "", url.toString());
 }
 

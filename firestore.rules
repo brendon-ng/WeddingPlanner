@@ -70,6 +70,23 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid in get(planPath(resource.data.planId)).data.members;
     }
 
+    // Email sign-in hand-off: asked for a link on one device (say a computer),
+    // opened it on another (a phone). The phone, signed out, drops the link here
+    // under the random id the computer put in it; the computer, listening on
+    // that id, signs in with it and deletes it. Only someone with the email
+    // has the id, and the link inside is single-use and expires.
+    match /loginRequests/{id} {
+      allow get: if id.matches('^[0-9a-f-]{36}$');
+      allow list: if false;
+      allow create: if id.matches('^[0-9a-f-]{36}$')
+        && request.resource.data.keys().hasOnly(['link', 'at'])
+        && request.resource.data.link is string
+        && request.resource.data.link.size() < 2048
+        && request.resource.data.at == request.time;
+      allow update: if false;
+      allow delete: if signedIn();
+    }
+
     // Which list an account opens.
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;

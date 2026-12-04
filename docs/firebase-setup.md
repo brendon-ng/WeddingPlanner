@@ -85,6 +85,11 @@ signing in with Google on that address would replace the password (Firebase
 trusts Google over an unconfirmed address), so Setup shows a reminder with a
 Resend button. Email-link and Google sign-ins are confirmed already.
 
+Links work across devices. Ask for a sign-in link on a computer and open the
+email on a phone: the phone passes the link back (through `loginRequests` in
+Firestore) and the computer signs in by itself. Confirming an address on the
+phone shows up on the computer within a few seconds too.
+
 ## How sharing works
 
 - The first time someone signs in, whatever is on that device becomes their
