@@ -1,0 +1,81 @@
+rules_version = '2';
+
+// Security rules for The Cutoff (guest list ranker).
+// Publish: Firebase console → Firestore Database → Rules → paste this file → Publish.
+// Layout and reasoning: lib/guest-list/cloud.ts.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function planPath(id) { return /databases/$(database)/documents/plans/$(id); }
+    function invitePath(code) { return /databases/$(database)/documents/invites/$(code); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function namesChangeOnlyMe() {
+      return request.resource.data.memberNames.diff(resource.data.memberNames).affectedKeys().hasOnly([request.auth.uid]);
+    }
+    function validJson() {
+      return request.resource.data.json is string && request.resource.data.json.size() < 900000;
+    }
+
+    // One shared guest list. Only its members can read or change it.
+    match /plans/{planId} {
+      function isMember() { return signedIn() && request.auth.uid in resource.data.members; }
+
+      allow read: if isMember();
+
+      // Start a list with only yourself on it, together with its first invite.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'memberNames', 'inviteCode', 'json', 'rev', 'updatedAt', 'updatedBy'])
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.memberNames.keys().hasOnly([request.auth.uid])
+        && request.resource.data.rev == 1
+        && request.resource.data.updatedBy == request.auth.uid
+        && validJson()
+        && getAfter(invitePath(request.resource.data.inviteCode)).data.planId == planId;
+
+      // Save the list: every save bumps `rev` by exactly one.
+      allow update: if isMember()
+        && changed().hasOnly(['json', 'rev', 'updatedAt', 'updatedBy', 'memberNames'])
+        && request.resource.data.rev == resource.data.rev + 1
+        && request.resource.data.updatedBy == request.auth.uid
+        && validJson()
+        && namesChangeOnlyMe();
+
+      // Replace the invite link (the new invite is written in the same batch).
+      allow update: if isMember()
+        && changed().hasOnly(['inviteCode'])
+        && getAfter(invitePath(request.resource.data.inviteCode)).data.planId == planId;
+
+      // Join from an invite link: add only yourself, naming a live invite for this list.
+      allow update: if signedIn()
+        && !(request.auth.uid in resource.data.members)
+        && changed().hasOnly(['members', 'memberNames', 'joinCode'])
+        && get(invitePath(request.resource.data.joinCode)).data.planId == planId
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && namesChangeOnlyMe();
+
+      // Nobody deletes a shared list from the app.
+      allow delete: if false;
+    }
+
+    // An invite link's code. Anyone holding the code can read who sent it (to
+    // show "Alex invited you"), but codes can't be listed or guessed.
+    match /invites/{code} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['planId', 'invitedBy', 'title'])
+        && request.auth.uid in getAfter(planPath(request.resource.data.planId)).data.members
+        && getAfter(planPath(request.resource.data.planId)).data.inviteCode == code;
+      allow update: if false;
+      allow delete: if signedIn() && request.auth.uid in get(planPath(resource.data.planId)).data.members;
+    }
+
+    // Which list an account opens.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['planId'])
+        && request.resource.data.planId is string;
+    }
+  }
+}

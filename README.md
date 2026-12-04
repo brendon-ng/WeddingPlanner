@@ -4,7 +4,9 @@ A [Next.js](https://nextjs.org) site statically exported to GitHub Pages at
 **https://brendon-ng.github.io/WeddingPlanner/**, home of **The Cutoff**,
 a wedding guest list ranker. Rank parties with quick head-to-head questions, then
 see how many seats you need for any cutoff and where the cutoff falls for any
-venue size. Data is saved in the browser for now, with JSON export and import.
+venue size. Signed out, data is saved in the browser with JSON export and
+import; signed in (Firebase, free plan), the list syncs across devices and
+partners share it through an invite link. Setup: [docs/firebase-setup.md](docs/firebase-setup.md).
 
 ## Local development
 
@@ -58,3 +60,13 @@ of `/WeddingPlanner` (see `next.config.ts`).
   each venue size. Kids, infants, plus-ones and expected declines are settings.
 
 Code: `lib/guest-list/` (logic) and `components/guest-list/` (UI).
+
+## Accounts and sync
+
+- Firebase Auth (Google, email + password, email link) and one Firestore
+  document per shared list. Security rules: `firestore.rules`.
+- With no `NEXT_PUBLIC_FIREBASE_CONFIG` at build time the app is browser-only
+  and never loads the Firebase SDK.
+- Saves are debounced and run in a transaction; if a partner saved in between,
+  the edits are merged three ways (`lib/guest-list/merge.ts`), so neither
+  person's changes are lost.

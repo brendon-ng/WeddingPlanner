@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Download, HardDrive, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Check, Download, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { setLists, unrankAll, updateSettings } from "@/lib/guest-list/actions";
 import { type GuestListBucket, type KidsPolicy, METHOD_PRESETS, type Plan, emptyPlan, newId, normalizePlan } from "@/lib/guest-list/model";
 
+import { AccountCard } from "./account";
 import { usePlanStore } from "./plan-store";
 import { AnimatedNumber } from "@/components/ui/motion";
 
@@ -49,7 +50,7 @@ export function SetupView({ plan }: { plan: Plan }) {
     <div className="space-y-10">
       <PageHeader title="Setup" description="How you're building the list, and who counts toward seats." />
 
-      <Account />
+      <AccountCard />
 
       <section className="space-y-4">
         <SectionTitle title="Splitting the list" sub="Rank everyone together, or give each person or side their own list and a share of the seats." />
@@ -219,26 +220,6 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
       </label>
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
     </div>
-  );
-}
-
-function Account() {
-  const { persisted } = usePlanStore();
-  return (
-    <Card className="flex items-start gap-4 p-5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-md border bg-muted/50 text-muted-foreground">
-        <HardDrive className="size-4" />
-      </span>
-      <div>
-        <h2 className="text-sm font-medium">Saved in this browser</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Your list stays on this device. Export a backup to keep a copy or move it elsewhere. Sign-in and sharing with your partner come next.
-        </p>
-        {!persisted && (
-          <p className="mt-2 text-sm text-destructive">This browser is blocking storage (private mode?), so changes will be lost when you close it. Export a backup.</p>
-        )}
-      </div>
-    </Card>
   );
 }
 

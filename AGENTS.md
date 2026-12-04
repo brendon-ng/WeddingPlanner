@@ -1,7 +1,11 @@
 <!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
 <!-- END:nextjs-agent-rules -->
 
 # Wedding Planner
@@ -14,9 +18,23 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
 - `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`
   (plan updates), `placement.ts` (pairwise binary insertion), `counting.ts`
   (seat counts, merged order across lists by share, venue cutoffs).
+- `lib/guest-list/merge.ts` three-way merges two edited copies of a plan;
+  `cloud.ts` is all Firebase calls (lazy-loaded).
 - `components/guest-list/` is the UI. `plan-store.tsx` is the only place that
-  knows where data lives (browser localStorage today; a synced backend such as
-  Firebase slots in there later).
+  knows where data lives: localStorage when signed out or with no Firebase
+  config, Firestore (with a local cache) when signed in. `account.tsx` is the
+  sign-in, invite and sharing UI.
+
+## Firebase
+
+- Free Spark plan only. Never add anything that needs billing (Cloud
+  Functions, paid Auth features). Setup steps: `docs/firebase-setup.md`.
+- Config comes from `NEXT_PUBLIC_FIREBASE_CONFIG` at build time (repo variable
+  `FIREBASE_CONFIG` in `deploy.yml`, Vercel env for previews). Unset, the app
+  must keep working browser-only.
+- `firestore.rules` is the only access control. Change it with the data shape,
+  test it against the emulator (`firebase.json`), and tell the owner to
+  re-publish it in the console.
 
 Static Next.js deployed to GitHub Pages. Pushing to `main` runs
 `.github/workflows/deploy.yml`, which lints, typechecks, builds, checks asset
@@ -43,3 +61,11 @@ Live at `https://brendon-ng.github.io/WeddingPlanner/`.
   horizontal scroll at 375px wide. Check every UI change at a phone width
   (375px) and a desktop width (1280px) before pushing.
 - Run `npm run check` (lint + typecheck, the CI gate) before pushing.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

@@ -13,6 +13,7 @@ import { type Party, type Plan } from "@/lib/guest-list/model";
 import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, startPlacement, undo } from "@/lib/guest-list/placement";
 import { samplePlan } from "@/lib/guest-list/sample";
 
+import { AccountButton, AccountLayer } from "./account";
 import { CompareView, HintPicker } from "./compare";
 import { PartyForm } from "./party-form";
 import { PartySheet } from "./party-sheet";
@@ -35,7 +36,9 @@ const TABS: { id: Tab; label: string }[] = [
 export function GuestRanker() {
   return (
     <PlanProvider>
-      <RankerApp />
+      <AccountLayer>
+        <RankerApp />
+      </AccountLayer>
     </PlanProvider>
   );
 }
@@ -175,7 +178,8 @@ function RankerApp() {
               ))}
             </ul>
           </nav>
-          <div className="ml-auto flex items-center">
+          <div className="ml-auto flex items-center gap-2">
+            <AccountButton onOpen={() => setTab("setup")} />
             {plan.parties.length > 0 && !comparing && (
               <Button size="sm" onClick={() => setForm({ party: null })} aria-label="Add a party">
                 <Plus /> <span className="hidden sm:inline">Add party</span>

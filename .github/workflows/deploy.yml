@@ -37,8 +37,14 @@ jobs:
 
       # GITHUB_REPOSITORY ("owner/repo") is set by Actions; next.config.ts reads it
       # to derive the /<repo> basePath, so a repo rename can't break asset URLs.
+      # Firebase web config for sign-in and shared lists, from the repository
+      # variable FIREBASE_CONFIG (Settings → Secrets and variables → Actions →
+      # Variables). Unset, the site builds browser-only. These values are public
+      # by design; firestore.rules is what protects the data.
       - name: Build static export
         run: npm run build
+        env:
+          NEXT_PUBLIC_FIREBASE_CONFIG: ${{ vars.FIREBASE_CONFIG }}
 
       # Guard against the classic Pages subpath regression: assets referenced from
       # the domain root instead of /<repo>/ silently 404 in production.
