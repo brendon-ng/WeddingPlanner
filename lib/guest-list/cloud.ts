@@ -212,6 +212,17 @@ function clearLinkRequest() {
   } catch {}
 }
 
+/**
+ * A two-digit number both devices derive from the hand-off id. The asking device
+ * shows it and the device that opened the link asks you to match it, so tapping
+ * a link someone else requested for your address can't sign in their device.
+ */
+export function handoffCode(id: string): string {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return String(10 + (h % 90));
+}
+
 /** Whether this page was opened from an email sign-in link. */
 export function isEmailLink(): boolean {
   return isSignInWithEmailLink(services().auth, window.location.href);
