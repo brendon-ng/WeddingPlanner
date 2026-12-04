@@ -28,4 +28,9 @@ Live at `https://brendon-ng.github.io/WeddingPlanner/`.
 - **Adding a sub app:** add an entry to `lib/sub-apps.ts` and create
   `app/<slug>/page.tsx`. Shared UI goes in `components/`.
 - **Styling** is Tailwind v4 (`app/globals.css`), no config file.
+- **Desktop and mobile.** Every page must look good and work well on both.
+  Build mobile-first and add `sm:`/`md:` breakpoints for wider screens. Tap
+  targets are at least 44px, nothing depends on hover alone, and there is no
+  horizontal scroll at 375px wide. Check every UI change at a phone width
+  (375px) and a desktop width (1280px) before pushing.
 - Run `npm run check` (lint + typecheck, the CI gate) before pushing.
