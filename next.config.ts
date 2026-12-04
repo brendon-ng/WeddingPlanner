@@ -6,8 +6,13 @@ import type { NextConfig } from "next";
 // In Actions, GITHUB_REPOSITORY is "owner/repo", so renaming the repo updates the
 // prefix automatically. The literal fallback keeps local production builds
 // (`npm run preview`) identical to CI. Dev runs at the root, unprefixed.
+//
+// Vercel (used only for pull request previews, see vercel.json) serves each
+// preview from its own domain root, so it builds with no prefix. Vercel sets
+// VERCEL=1 in its build environment.
 const repo = process.env.GITHUB_REPOSITORY?.split("/")[1] ?? "WeddingPlanner";
-const basePath = process.env.NODE_ENV === "production" ? `/${repo}` : "";
+const basePath =
+  process.env.NODE_ENV === "production" && !process.env.VERCEL ? `/${repo}` : "";
 
 const nextConfig: NextConfig = {
   // Pages serves static files only — there is no Next.js server.

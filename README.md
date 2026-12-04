@@ -33,6 +33,13 @@ Open <http://localhost:3000>.
 Every push to `main` deploys via `.github/workflows/deploy.yml`. In the repo's
 **Settings → Pages**, **Source** must be **GitHub Actions**.
 
+## Pull request previews
+
+Vercel (free Hobby plan) builds every branch and comments a preview link on its
+pull request. It is previews only: `vercel.json` turns off deploys of `main`,
+so production stays on GitHub Pages. On Vercel the site builds at `/` instead
+of `/WeddingPlanner` (see `next.config.ts`).
+
 ## Adding a tool
 
 Add an entry to `lib/sub-apps.ts` and create `app/<slug>/page.tsx`.

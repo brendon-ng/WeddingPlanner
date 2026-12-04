@@ -12,7 +12,8 @@ under `app/<slug>/`. The home page lists them from `lib/sub-apps.ts`.
 Static Next.js deployed to GitHub Pages. Pushing to `main` runs
 `.github/workflows/deploy.yml`, which lints, typechecks, builds, checks asset
 URLs and publishes `out/`. Pages **Source** is set to *GitHub Actions* — do not
-switch it to a branch deploy, and never commit `out/`.
+switch it to a branch deploy, and never commit `out/`. Vercel builds PR
+previews only (`vercel.json` disables `main`) and serves at `/`, not the subpath.
 
 Live at `https://brendon-ng.github.io/WeddingPlanner/`.
 
