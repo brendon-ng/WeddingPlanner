@@ -55,8 +55,11 @@ export type CloudState = {
   deviceList: { parties: number } | null;
   /** The page was opened from an email sign-in link in a browser that didn't ask for it. */
   emailLinkPending: boolean;
-  /** Opened a sign-in link that another device asked for: passing it back to that device. */
-  handoff: null | "sending" | "done";
+  /**
+   * Opened a sign-in link that another device asked for. "confirm": waiting for
+   * the person to match the number that device shows; then it's passed back.
+   */
+  handoff: null | { stage: "confirm" | "sending" | "done"; id: string; code: string };
   /** One-off confirmation, e.g. after moving the device list into the account. */
   notice: string | null;
 };
@@ -80,6 +83,8 @@ type Store = {
     completeEmailLink: (email: string) => Promise<void>;
     sendEmailLink: (email: string) => Promise<void>;
     sendVerification: () => Promise<void>;
+    confirmHandoff: () => Promise<void>;
+    signInHereInstead: () => void;
     clearHandoff: () => void;
     clearEmailLinkPending: () => void;
     clearNotice: () => void;
@@ -249,14 +254,8 @@ class PlanSync {
         if (cloud.isEmailLink()) {
           const plan = cloud.emailLinkPlan();
           if (plan.kind === "here") cloud.completeEmailLink(plan.email).catch((e) => this.fail(cloud.authErrorMessage(e)));
-          else if (plan.kind === "handoff") {
-            this.set({}, { handoff: "sending" });
-            cloud
-              .handOffEmailLink(plan.id)
-              .then(() => this.set({}, { handoff: "done" }))
-              // Couldn't reach the other device: sign in here instead.
-              .catch(() => this.set({}, { handoff: null, emailLinkPending: true }));
-          } else this.set({}, { emailLinkPending: true });
+          else if (plan.kind === "handoff") this.set({}, { handoff: { stage: "confirm", id: plan.id, code: cloud.handoffCode(plan.id) } });
+          else this.set({}, { emailLinkPending: true });
         }
         this.watchLink();
         const code = readRaw(JOIN_KEY);
@@ -654,7 +653,26 @@ class PlanSync {
     this.watchLink();
   };
 
-  clearHandoff = () => this.set({}, { handoff: null });
+  confirmHandoff = async () => {
+    const h = this.snap.cloud.handoff;
+    if (!h || !this.cloud) return;
+    this.set({}, { handoff: { ...h, stage: "sending" } });
+    try {
+      await this.cloud.handOffEmailLink(h.id);
+      this.set({}, { handoff: { ...h, stage: "done" } });
+    } catch {
+      // Couldn't reach the other device: sign in here instead.
+      this.set({}, { handoff: null, emailLinkPending: true });
+    }
+  };
+
+  /** Use the link on this device instead (asks which address it was sent to). */
+  signInHereInstead = () => this.set({}, { handoff: null, emailLinkPending: true });
+
+  clearHandoff = () => {
+    if (this.snap.cloud.handoff?.stage === "confirm") this.cloud?.dropLinkParams();
+    this.set({}, { handoff: null });
+  };
 
   completeEmailLink = async (email: string) => {
     await this.cloud?.completeEmailLink(email);
@@ -699,6 +717,8 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     completeEmailLink: sync.completeEmailLink,
     sendEmailLink: sync.sendEmailLink,
     sendVerification: sync.sendVerification,
+    confirmHandoff: sync.confirmHandoff,
+    signInHereInstead: sync.signInHereInstead,
     clearHandoff: sync.clearHandoff,
     clearEmailLinkPending: sync.clearEmailLinkPending,
     clearNotice: sync.clearNotice,

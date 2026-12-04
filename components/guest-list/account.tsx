@@ -108,6 +108,9 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
     </Button>
   );
 
+  const linkRequest = linkSent ? auth?.pendingLinkRequest() : null;
+  const linkCode = linkRequest && auth ? auth.handoffCode(linkRequest.handoff) : null;
+
   if (linkSent) {
     return (
       <Modal title="Check your email" onClose={onClose}>
@@ -121,6 +124,12 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
           <p className="text-sm text-muted-foreground">
             Open it on this device or any other, like your phone. Either way, this page signs you in by itself. It can take a minute to arrive, and may land in spam.
           </p>
+          {linkCode && (
+            <div className="mt-1 w-full rounded-lg border bg-muted/40 px-4 py-3">
+              <p className="text-xs text-muted-foreground">Opening it on another device? It will ask you to match</p>
+              <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{linkCode}</p>
+            </div>
+          )}
           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground" role="status">
             <Loader2 className="size-3.5 animate-spin" /> Waiting for you to open the link
           </p>
@@ -273,10 +282,41 @@ function Field({ label, hint, extra, children }: { label: string; hint?: string;
   );
 }
 
-/** Opened a sign-in link on a different device from the one that asked for it. */
+/**
+ * Opened a sign-in link on a different device from the one that asked for it.
+ * First the person matches the number the other device shows (so a link someone
+ * else requested for their address can't sign in that someone), then it's passed back.
+ */
 function HandoffDialog({ onSignInHere }: { onSignInHere: () => void }) {
   const { cloud, actions } = usePlanStore();
-  const done = cloud.handoff === "done";
+  const h = cloud.handoff!;
+
+  if (h.stage === "confirm") {
+    return (
+      <Modal
+        title="Sign in your other device?"
+        onClose={actions.clearHandoff}
+        footer={
+          <>
+            <Button variant="ghost" onClick={actions.signInHereInstead}>
+              Sign in here instead
+            </Button>
+            <Button onClick={() => void actions.confirmHandoff()}>Yes, sign it in</Button>
+          </>
+        }
+      >
+        <div className="flex flex-col items-center gap-3 py-2 text-center">
+          <p className="text-sm text-muted-foreground">The device where you asked for this link should be showing:</p>
+          <p className="animate-pick text-5xl font-semibold tracking-tight tabular-nums" aria-label={`Number ${h.code}`}>
+            {h.code}
+          </p>
+          <p className="text-sm text-muted-foreground">Only say yes if you asked for a sign-in link just now and the numbers match.</p>
+        </div>
+      </Modal>
+    );
+  }
+
+  const done = h.stage === "done";
   return (
     <Modal
       title={done ? "You're signed in" : "Signing you in"}
