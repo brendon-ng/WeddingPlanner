@@ -533,6 +533,8 @@ function SignedInCard({ state }: { state: CloudState }) {
         </div>
       )}
 
+      {user.needsVerify && <ConfirmEmail email={user.email ?? ""} />}
+
       {state.deviceList && (
         <div className="flex animate-in flex-col gap-3 p-5 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
@@ -552,6 +554,43 @@ function SignedInCard({ state }: { state: CloudState }) {
 
       <Sharing state={state} />
     </Card>
+  );
+}
+
+/** Password sign-ups confirm their address so a later Google sign-in on it doesn't replace the password. */
+function ConfirmEmail({ email }: { email: string }) {
+  const { actions } = usePlanStore();
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  return (
+    <div className="flex animate-in flex-col gap-3 p-5 sm:flex-row sm:items-center">
+      <span className="hidden size-9 shrink-0 place-items-center rounded-full bg-brand-soft text-brand sm:grid">
+        <Mail className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">Confirm your email</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Open the link we sent to <span className="font-medium text-foreground">{email}</span>. Then your password keeps working if you also sign in with Google.
+        </p>
+        {state === "error" && <p className="mt-1 text-sm text-destructive">Couldn&apos;t send it. Wait a minute and try again.</p>}
+      </div>
+      <Button
+        variant="outline"
+        disabled={state === "sending" || state === "sent"}
+        onClick={async () => {
+          setState("sending");
+          try {
+            await actions.sendVerification();
+            setState("sent");
+          } catch {
+            setState("error");
+          }
+        }}
+        className="w-full sm:w-auto"
+      >
+        {state === "sending" ? <Loader2 className="animate-spin" /> : state === "sent" ? <Check className="text-success" /> : <RefreshCw />}
+        {state === "sent" ? "Sent" : "Resend"}
+      </Button>
+    </div>
   );
 }
 

@@ -23,6 +23,7 @@ import {
   getAuth,
   isSignInWithEmailLink,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   sendSignInLinkToEmail,
   signOut as fbSignOut,
@@ -53,7 +54,18 @@ import { firebaseConfig, firebaseEmulators } from "@/lib/firebase-config";
 import { mergePlans } from "./merge";
 import { type Plan, newId, normalizePlan } from "./model";
 
-export type CloudUser = { uid: string; name: string; email: string | null; photo: string | null };
+export type CloudUser = {
+  uid: string;
+  name: string;
+  email: string | null;
+  photo: string | null;
+  /**
+   * Signed up with email + password and hasn't confirmed the address yet. Until
+   * then, signing in with Google on the same address replaces the password
+   * (Firebase trusts Google over an unconfirmed address), so the app nudges.
+   */
+  needsVerify: boolean;
+};
 
 let connected = false;
 function services() {
@@ -74,7 +86,28 @@ let pendingName: string | null = null;
 
 function toUser(u: User): CloudUser {
   const fallback = u.email ? u.email.split("@")[0] : "Partner";
-  return { uid: u.uid, name: u.displayName?.trim() || pendingName || fallback, email: u.email, photo: u.photoURL };
+  const passwordOnly = u.providerData.length > 0 && u.providerData.every((p) => p.providerId === "password");
+  return {
+    uid: u.uid,
+    name: u.displayName?.trim() || pendingName || fallback,
+    email: u.email,
+    photo: u.photoURL,
+    needsVerify: passwordOnly && !!u.email && !u.emailVerified,
+  };
+}
+
+/** Re-reads the signed-in user, e.g. after they confirmed their email in another tab. */
+export async function refreshUser(): Promise<CloudUser | null> {
+  const u = services().auth.currentUser;
+  if (!u) return null;
+  await u.reload();
+  return toUser(u);
+}
+
+/** Emails a link that confirms the signed-in user's address, then returns to this page. */
+export async function sendVerification(): Promise<void> {
+  const u = services().auth.currentUser;
+  if (u) await sendEmailVerification(u, { url: pageUrl() });
 }
 
 export function watchUser(cb: (user: CloudUser | null) => void): () => void {
@@ -116,6 +149,12 @@ export async function createAccount(email: string, password: string, name: strin
   pendingName = name.trim() || null;
   const cred = await createUserWithEmailAndPassword(services().auth, email, password);
   if (pendingName) await updateProfile(cred.user, { displayName: pendingName });
+  // Confirming the address keeps the password when the same address later signs in with Google.
+  try {
+    await sendEmailVerification(cred.user, { url: pageUrl() });
+  } catch {
+    // The account works without it; Setup offers to resend.
+  }
 }
 
 export async function resetPassword(email: string): Promise<void> {

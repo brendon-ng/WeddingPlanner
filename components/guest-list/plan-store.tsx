@@ -76,6 +76,7 @@ type Store = {
     discardDeviceList: () => void;
     resetInvite: () => Promise<void>;
     completeEmailLink: (email: string) => Promise<void>;
+    sendVerification: () => Promise<void>;
     clearEmailLinkPending: () => void;
     clearNotice: () => void;
     retry: () => void;
@@ -208,11 +209,19 @@ class PlanSync {
       if (e.key === LOCAL_KEY && !this.user) this.set({ plan: normalizePlan(readJson(LOCAL_KEY)) });
     };
     const onOnline = () => this.retry();
+    // Back from confirming their email in another tab or the mail app: pick it up.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && this.snap.cloud.user?.needsVerify) void this.refreshUser();
+    };
     window.addEventListener("storage", onStorage);
     window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     this.cleanups.push(() => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     });
 
     if (!firebaseConfig) return;
@@ -568,6 +577,19 @@ class PlanSync {
     await cloud.resetInvite(this.planId, this.inviteCode, u, this.plan?.title ?? "");
   };
 
+  private async refreshUser() {
+    try {
+      const u = await this.cloud?.refreshUser();
+      if (u && u.uid === this.user?.uid) this.set({}, { user: u });
+    } catch {
+      // Offline: try again next time the page comes back into view.
+    }
+  }
+
+  sendVerification = async () => {
+    await this.cloud?.sendVerification();
+  };
+
   completeEmailLink = async (email: string) => {
     await this.cloud?.completeEmailLink(email);
     this.set({}, { emailLinkPending: false });
@@ -609,6 +631,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     discardDeviceList: sync.discardDeviceList,
     resetInvite: sync.resetInvite,
     completeEmailLink: sync.completeEmailLink,
+    sendVerification: sync.sendVerification,
     clearEmailLinkPending: sync.clearEmailLinkPending,
     clearNotice: sync.clearNotice,
     retry: sync.retry,
