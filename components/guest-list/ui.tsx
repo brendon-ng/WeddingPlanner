@@ -103,9 +103,10 @@ function lockScroll(): () => void {
 /**
  * Bottom sheet on phones, centred dialog on wider screens.
  * - Slides in and out; closes on Escape, backdrop tap or the close button.
- * - With `action` (forms): on phones it becomes a full-screen page with Cancel
- *   and the action in a top bar, sized to the area above the on-screen keyboard,
- *   so nothing important ever sits under the keyboard and only the form scrolls.
+ * - With `form`: on phones it becomes a full-screen page with Cancel in a top
+ *   bar and the footer pinned along the bottom, sized to the area above the
+ *   on-screen keyboard, so the primary button never sits under the keyboard
+ *   and only the form scrolls.
  * - The page behind never scrolls while it is open.
  */
 export function Modal({
@@ -114,24 +115,25 @@ export function Modal({
   onClose,
   children,
   footer,
-  action,
   form,
+  closeLabel = "Cancel",
 }: {
   title: string;
   subtitle?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  /** Primary button for a form. On phones it moves to the top bar. */
-  action?: React.ReactNode;
-  /** A form with its own submit button in the body: on phones, a full-screen page that stays above the keyboard. */
+  /** A form: on phones, a full-screen page that stays above the keyboard, footer pinned at the bottom. */
   form?: boolean;
+  /** Label of the phone form page's top-left button. */
+  closeLabel?: string;
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const phone = useIsPhone();
   const vv = useVisualViewport();
+  const keyboard = useKeyboardOpen();
 
   // Keep the latest onClose without re-running the mount effect: parents pass a new
   // function every render, and re-running it would steal focus from the field being typed in.
@@ -158,7 +160,7 @@ export function Modal({
   }, [close]);
 
   // Phone form: a full-screen page pinned to the visible area.
-  if (phone && (action || form)) {
+  if (phone && form) {
     return (
       <div
         ref={panel}
@@ -166,27 +168,43 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cn("fixed inset-x-0 top-0 z-50 flex flex-col bg-background outline-none", closing ? "animate-sheet-out" : "animate-sheet-in")}
+        className={cn(
+          "fixed inset-x-0 top-0 z-50 flex flex-col bg-background outline-none",
+          // The page is sized to the visible area, but iOS can leave a strip between that
+          // area and the keyboard (behind its floating autofill bar) and shows the layout
+          // viewport there. Extend the background past both edges so the app behind never shows.
+          "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-[100lvh] before:bg-background",
+          "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-[100lvh] after:bg-background",
+          closing ? "animate-sheet-out" : "animate-sheet-in",
+        )}
         style={vv ? { top: vv.top, height: vv.height } : { bottom: 0 }}
       >
         <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)]">
           <div className="flex h-12 items-center">
             <Button variant="ghost" size="sm" onClick={close}>
-              Cancel
+              {closeLabel}
             </Button>
           </div>
           <h2 id={titleId} className="truncate text-center text-base font-semibold">
             {title}
           </h2>
-          <div className="flex h-12 items-center justify-end pr-1">{action}</div>
+          <div aria-hidden />
         </div>
-        <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div data-modal-body className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
           {subtitle && <div className="mb-5 text-sm text-muted-foreground">{subtitle}</div>}
           {children}
         </div>
         {/* A `form` page keeps its footer buttons in a bar along the bottom, above the keyboard. */}
-        {form && !action && footer && (
-          <div className="flex shrink-0 justify-end gap-2 border-t bg-background px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</div>
+        {/* Slim (48px) so it takes little room above the keyboard; the home-indicator inset only applies when the keyboard is down. */}
+        {footer && (
+          <div
+            className={cn(
+              "flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 pt-1.5",
+              keyboard ? "pb-1.5" : "pb-[max(6px,env(safe-area-inset-bottom))]",
+            )}
+          >
+            {footer}
+          </div>
         )}
       </div>
     );
@@ -223,14 +241,13 @@ export function Modal({
             <XIcon />
           </Button>
         </div>
-        <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
-        {(footer || action) && (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
+        <div data-modal-body className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
+        {footer && (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
-            {action}
           </div>
         )}
-        {!footer && !action && <div className="shrink-0 pb-[env(safe-area-inset-bottom)]" />}
+        {!footer && <div className="shrink-0 pb-[env(safe-area-inset-bottom)]" />}
       </div>
     </div>
   );
@@ -251,6 +268,43 @@ export function revealSubmit(field: EventTarget, button: HTMLElement | null) {
     const room = field.getBoundingClientRect().top - c.top - 8;
     if (need > 0 && room > 0) box.scrollBy({ top: Math.min(need, room), behavior: "smooth" });
   }, 350);
+}
+
+/**
+ * Call from a form's onFocus: scrolls the dialog so the whole group around the
+ * focused field (marked `data-group`, e.g. a guest's name plus their age and
+ * plus-one controls) sits in view above the footer and keyboard, not just the
+ * field itself. Runs again once the keyboard has finished opening.
+ */
+export function revealGroup(field: EventTarget) {
+  if (!(field instanceof HTMLElement)) return;
+  const group = field.closest<HTMLElement>("[data-group]");
+  const box = field.closest<HTMLElement>("[data-modal-body]");
+  if (!group || !box) return;
+  // Layout offsets, not getBoundingClientRect: a row that was just added is still
+  // sliding in, and its transform would make it look lower than it will land.
+  const topIn = (el: HTMLElement) => {
+    let y = 0;
+    for (let n: HTMLElement | null = el; n && n !== box; n = n.offsetParent as HTMLElement | null) y += n.offsetTop;
+    return y - box.scrollTop;
+  };
+  const run = () => {
+    if (document.activeElement !== field) return;
+    const pad = 12;
+    const gTop = topIn(group);
+    const gBottom = gTop + group.offsetHeight;
+    const fTop = topIn(field);
+    if (gBottom + pad > box.clientHeight) {
+      // Bring the group's bottom into view, but never push the field itself off the top.
+      const by = Math.min(gBottom + pad - box.clientHeight, fTop - pad);
+      if (by > 0) box.scrollBy({ top: by, behavior: "smooth" });
+    } else if (gTop - pad < 0) {
+      box.scrollBy({ top: gTop - pad, behavior: "smooth" });
+    }
+  };
+  requestAnimationFrame(run);
+  // Again once the keyboard has finished opening and the visible area has shrunk.
+  setTimeout(run, 400);
 }
 
 /* ---------- Small pieces ---------- */
