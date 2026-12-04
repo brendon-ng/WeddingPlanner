@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownUp, CheckCircle2, ChevronRight, Plus } from "lucide-react";
+import { ArrowDownUp, CheckCircle2, ChevronRight, Plus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { PartySheet } from "./party-sheet";
 import { PlanProvider, usePlanStore } from "./plan-store";
 import { RankingView } from "./ranking-view";
 import { SetupView } from "./setup-view";
+import { AnimatedNumber, useFlip, useIndicator } from "@/components/ui/motion";
 import { PageHeader, SeatBadge, haptic } from "./ui";
 import { VenueView } from "./venue-view";
 
@@ -53,15 +54,19 @@ function commitPlacement(plan: Plan, pl: Placement): Plan {
 function RankerApp() {
   const { plan, update, replace } = usePlanStore();
   const [tab, setTabState] = useState<Tab>("rank");
+  const [tabDir, setTabDir] = useState<1 | -1>(1);
   const [form, setForm] = useState<{ party: Party | null } | null>(null);
   const [hintFor, setHintFor] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ id: string; key: number } | null>(null);
+  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean } | null>(null);
+  const nav = useIndicator<HTMLUListElement>(`${tab}:${plan ? "ready" : "loading"}`);
 
   const order = useMemo(() => (plan ? mergedOrder(plan) : []), [plan]);
 
   const setTab = (t: Tab) => {
+    if (t === tab) return;
+    setTabDir(TABS.findIndex((x) => x.id === t) > TABS.findIndex((x) => x.id === tab) ? 1 : -1);
     setTabState(t);
     window.scrollTo({ top: 0 });
   };
@@ -69,7 +74,11 @@ function RankerApp() {
   // The "placed" confirmation fades away on its own.
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 5000);
+    if (toast.leaving) {
+      const t = setTimeout(() => setToast(null), 180);
+      return () => clearTimeout(t);
+    }
+    const t = setTimeout(() => setToast((x) => x && { ...x, leaving: true }), 5000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -139,7 +148,12 @@ function RankerApp() {
             <span className="text-[15px] font-semibold tracking-tight">The Cutoff</span>
           </button>
           <nav aria-label="Sections" className="order-last -mx-4 w-[calc(100%+2rem)] sm:order-none sm:mx-0 sm:w-auto">
-            <ul className="grid grid-cols-4 sm:flex sm:gap-1">
+            <ul ref={nav} className="relative grid grid-cols-4 sm:flex sm:gap-1">
+              <span
+                data-indicator
+                aria-hidden
+                className="pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-foreground transition-[transform,width] duration-300 ease-spring"
+              />
               {TABS.map((t) => (
                 <li key={t.id}>
                   <button
@@ -149,12 +163,13 @@ function RankerApp() {
                     }}
                     aria-current={tab === t.id ? "page" : undefined}
                     className={cn(
-                      "relative flex h-10 w-full items-center justify-center px-3 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground sm:h-14",
-                      "after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity",
-                      tab === t.id && "text-foreground after:opacity-100",
+                      "group relative flex h-10 w-full items-center justify-center px-3 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground sm:h-14",
+                      tab === t.id && "text-foreground",
                     )}
                   >
-                    {t.label}
+                    <span data-active={tab === t.id} className="inline-block transition-transform duration-150 group-active:scale-95">
+                      {t.label}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -172,7 +187,7 @@ function RankerApp() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pt-6 pb-24 sm:px-6 sm:pt-10">
-        <div key={comparing ? "compare" : tab} className="animate-in">
+        <div key={comparing ? "compare" : tab} className={comparing ? "animate-rise" : tabDir > 0 ? "animate-from-right" : "animate-from-left"}>
           {tab === "rank" &&
             (placement ? (
               <CompareView
@@ -190,6 +205,7 @@ function RankerApp() {
                 rankedCount={order.length}
                 totalSeats={totalSeats}
                 unranked={unranked}
+                onAdd={() => setForm({ party: null })}
                 onPlace={place}
                 onOpen={setSheet}
                 onTab={setTab}
@@ -205,7 +221,10 @@ function RankerApp() {
         <div
           key={toast.key}
           role="status"
-          className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 animate-in sm:right-6 sm:bottom-6 sm:left-auto sm:w-[380px]"
+          className={cn(
+            "fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 sm:right-6 sm:bottom-6 sm:left-auto sm:w-[380px]",
+            toast.leaving ? "animate-out" : "animate-toast-in",
+          )}
         >
           <div className="flex items-center gap-3 rounded-lg border bg-popover py-2.5 pr-2.5 pl-3.5 text-sm shadow-lg">
             <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
@@ -305,7 +324,7 @@ function Welcome({ onAdd, onSample }: { onAdd: () => void; onSample: () => void 
       </div>
       <ol className="mt-12 grid gap-3 text-left sm:grid-cols-3">
         {steps.map((s, i) => (
-          <Card key={s.t} className="p-5">
+          <Card key={s.t} className="animate-rise p-5" style={{ animationDelay: `${150 + i * 70}ms` }}>
             <span className="grid size-6 place-items-center rounded-full border text-xs font-medium tabular-nums text-muted-foreground">{i + 1}</span>
             <p className="mt-4 text-sm font-medium">{s.t}</p>
             <p className="mt-1 text-sm text-muted-foreground">{s.d}</p>
@@ -321,6 +340,7 @@ function RankHome({
   rankedCount,
   totalSeats,
   unranked,
+  onAdd,
   onPlace,
   onOpen,
   onTab,
@@ -329,21 +349,27 @@ function RankHome({
   rankedCount: number;
   totalSeats: number;
   unranked: Party[];
+  onAdd: () => void;
   onPlace: (p: Party) => void;
   onOpen: (id: string) => void;
   onTab: (t: Tab) => void;
 }) {
   const next = unranked[0];
+  const waiting = useFlip<HTMLDivElement>(unranked.map((p) => p.id).join());
   const progress = plan.parties.length ? rankedCount / plan.parties.length : 0;
   return (
     <div className="space-y-6">
-      <PageHeader title={plan.title} description="Place each party with a few this-or-that questions." />
+      <PageHeader title={plan.title} description="Place each party with a few this-or-that questions.">
+        <Button variant="outline" onClick={onAdd} className="w-full sm:w-auto">
+          <UserPlus /> Add guests
+        </Button>
+      </PageHeader>
 
       <Card className="overflow-hidden">
         <div className="grid grid-cols-3 divide-x">
-          <Stat label="Ranked" value={`${rankedCount}`} sub={`of ${plan.parties.length}`} />
-          <Stat label="Seats" value={`${totalSeats}`} sub="ranked so far" />
-          <Stat label="To place" value={`${unranked.length}`} sub={unranked.length === 1 ? "party" : "parties"} />
+          <Stat label="Ranked" value={rankedCount} sub={`of ${plan.parties.length}`} />
+          <Stat label="Seats" value={totalSeats} sub="ranked so far" />
+          <Stat label="To place" value={unranked.length} sub={unranked.length === 1 ? "party" : "parties"} />
         </div>
         <div className="h-1 bg-muted">
           <div className="h-full bg-foreground transition-[width] duration-700 ease-out" style={{ width: `${progress * 100}%` }} />
@@ -352,7 +378,7 @@ function RankHome({
 
       {next ? (
         <>
-          <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+          <Card key={next.id} className="flex animate-rise flex-col gap-4 p-5 sm:flex-row sm:items-center">
             <span className="hidden size-10 shrink-0 place-items-center rounded-lg border bg-muted/50 sm:grid">
               <ArrowDownUp className="size-4" />
             </span>
@@ -369,11 +395,11 @@ function RankHome({
           {unranked.length > 1 && (
             <section className="space-y-2">
               <h2 className="text-sm font-medium">Waiting to be placed</h2>
-              <Card className="divide-y overflow-hidden">
-                {unranked.slice(1).map((p) => (
-                  <div key={p.id} className="flex items-center gap-2 pr-3">
+              <Card ref={waiting} className="divide-y overflow-hidden">
+                {unranked.slice(1).map((p, i) => (
+                  <div key={p.id} data-flip={p.id} className="flex animate-rise items-center gap-2 bg-card pr-3" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
                     <button
-                      className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted"
+                      className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-muted/50 focus-visible:bg-muted/50 active:scale-[0.99] active:bg-muted"
                       onClick={() => onOpen(p.id)}
                     >
                       <span className="min-w-0 flex-1">
@@ -413,11 +439,13 @@ function guestNames(p: Party) {
   return p.guests.map((g) => g.name).join(", ");
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Stat({ label, value, sub }: { label: string; value: number; sub: string }) {
   return (
     <div className="min-w-0 px-4 py-4 sm:px-5">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
+      <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">
+        <AnimatedNumber value={value} />
+      </p>
       <p className="truncate text-xs text-muted-foreground">{sub}</p>
     </div>
   );

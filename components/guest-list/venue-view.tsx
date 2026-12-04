@@ -11,6 +11,9 @@ import { Slider } from "@/components/ui/slider";
 import { cutoffFor, describeHeadcount, expectedAttendance, mergedOrder, normalisedShares } from "@/lib/guest-list/counting";
 import type { Plan, Settings } from "@/lib/guest-list/model";
 
+import { AnimatedNumber, useFlip } from "@/components/ui/motion";
+import { cn } from "@/lib/utils";
+
 import { PageHeader, haptic } from "./ui";
 
 /** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
@@ -25,7 +28,17 @@ export function VenueView({
 }) {
   const order = useMemo(() => mergedOrder(plan), [plan]);
   const [newSize, setNewSize] = useState("");
+  const [removing, setRemoving] = useState<number[]>([]);
   const sizes = [...plan.settings.venueSizes].sort((a, b) => a - b);
+  const grid = useFlip<HTMLDivElement>(sizes.join(), { enter: false });
+  // Let a card fade out before it leaves, so the rest glide into its place.
+  const removeSize = (size: number) => {
+    setRemoving((r) => [...r, size]);
+    setTimeout(() => {
+      onSettings({ venueSizes: plan.settings.venueSizes.filter((s) => s !== size) });
+      setRemoving((r) => r.filter((s) => s !== size));
+    }, 170);
+  };
   const total = order[order.length - 1]?.cumulative;
   const decline = plan.settings.declinePercent;
   const shares = normalisedShares(plan);
@@ -64,18 +77,17 @@ export function VenueView({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
-                {at?.cumulative.seats ?? 0}
+                <AnimatedNumber value={at?.cumulative.seats ?? 0} />
                 <span className="ml-1.5 text-base font-normal tracking-normal text-muted-foreground">seats</span>
               </p>
-              {at && (
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                  {describeHeadcount(at.cumulative)}
-                  {decline > 0 && ` · about ${expectedAttendance(at.cumulative.seats, decline)} attend`}
-                </p>
-              )}
+              {/* Fixed two-line boxes, so dragging the slider never changes the card's height. */}
+              <p className="mt-1.5 line-clamp-2 min-h-10 text-sm text-muted-foreground">
+                {at && describeHeadcount(at.cumulative)}
+                {at && decline > 0 && ` · about ${expectedAttendance(at.cumulative.seats, decline)} attend`}
+              </p>
             </div>
             {at && (
-              <p className="text-sm sm:max-w-[45%] sm:text-right">
+              <p className="line-clamp-2 min-h-10 text-sm sm:max-w-[45%] sm:text-right">
                 <span className="text-muted-foreground">
                   Top {through} of {order.length} parties, through
                 </span>{" "}
@@ -131,12 +143,17 @@ export function VenueView({
             </Button>
           </form>
         </PageHeader>
-        <div className="grid gap-3 md:grid-cols-2">
-          {sizes.map((size) => {
+        <div ref={grid} className="grid gap-3 md:grid-cols-2">
+          {sizes.map((size, i) => {
             const c = cutoffFor(order, size, decline);
             const fill = total && total.seats > 0 ? Math.min(1, c.seatsUsed / total.seats) : 0;
             return (
-              <Card key={size} className="animate-in space-y-4 p-5">
+              <Card
+                key={size}
+                data-flip={size}
+                className={cn("space-y-4 p-5", removing.includes(size) ? "pointer-events-none animate-out" : "animate-rise")}
+                style={removing.includes(size) ? undefined : { animationDelay: `${Math.min(i, 6) * 40}ms` }}
+              >
                 <header className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-2xl font-semibold tracking-tight tabular-nums">
@@ -153,7 +170,7 @@ export function VenueView({
                     size="icon-sm"
                     className="-mt-1 -mr-2 text-muted-foreground"
                     aria-label={`Remove ${size} seats`}
-                    onClick={() => onSettings({ venueSizes: sizes.filter((s) => s !== size) })}
+                    onClick={() => removeSize(size)}
                   >
                     <X />
                   </Button>
@@ -196,7 +213,7 @@ export function VenueView({
                   </dl>
                 ) : (
                   <p className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm font-medium text-success">
-                    <CheckCircle2 className="size-4" /> Everyone fits, {c.seatsLeft} seats to spare
+                    <CheckCircle2 className="size-4" /> Everyone fits, {c.seatsLeft} {c.seatsLeft === 1 ? "seat" : "seats"} to spare
                   </p>
                 )}
                 {multi && (

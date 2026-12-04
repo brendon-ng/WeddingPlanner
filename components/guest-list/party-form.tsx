@@ -153,7 +153,7 @@ export function PartyForm({
           <legend className={`${label} mb-2`}>Guests</legend>
           <ul className="divide-y rounded-lg border">
             {draft.guests.map((g, i) => (
-              <li key={g.id} className="animate-in space-y-2.5 p-3">
+              <li key={g.id} className="animate-rise space-y-2.5 p-3">
                 <div className="flex items-center gap-1.5">
                   <Input
                     ref={(el) => {

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { type MergedEntry, describeHeadcount, expectedAttendance, partyHeadcount } from "@/lib/guest-list/counting";
 import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
 
+import { AnimatedNumber } from "@/components/ui/motion";
+
 import { Modal, SeatBadge, haptic } from "./ui";
 
 /** Details for one party, the seats needed through it, and every way to re-rank it. */
@@ -67,11 +69,13 @@ export function PartySheet({
       <div className="space-y-6">
         {entry && (
           <div className="rounded-lg border bg-muted/40 p-4">
-            <p className="text-xs font-medium text-muted-foreground">
+            <p key={entry.position} className="animate-in text-xs font-medium text-muted-foreground">
               #{entry.position}
               {plan.lists.length > 1 ? " overall" : ""} · seats needed through here
             </p>
-            <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{entry.cumulative.seats}</p>
+            <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
+              <AnimatedNumber value={entry.cumulative.seats} />
+            </p>
             <p className="mt-1 text-sm text-muted-foreground">
               {describeHeadcount(entry.cumulative)}
               {decline > 0 && ` · about ${expectedAttendance(entry.cumulative.seats, decline)} attend at ${decline}% declines`}
