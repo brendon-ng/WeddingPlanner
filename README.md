@@ -46,10 +46,11 @@ of `/WeddingPlanner` (see `next.config.ts`).
 
 - **Parties** are the unit of ranking: everyone invited together, by name, plus
   any plus-ones, each with an age class (adult, teen, child, infant).
-- **Placing a party:** pick a gut-feel tier (*can't imagine the day without
-  them*, *really want them*, *if there's room*), then answer "if only one could
-  come, who?" against the middle of that tier's ranking, halving the range
-  each time. About log₂(n) questions per party.
+- **Placing a party:** answer "if only one could come, who?" against the
+  middle of the list, halving the range each time (binary insertion). About
+  log₂(n) questions per party. One continuous list, no tiers. An optional
+  "roughly where?" pick (top, middle, bottom) only chooses the first
+  comparison; it never limits where the party can end up.
 - **Lists:** one combined list, or several (each partner, family and friends,
   parents' allotments) with seat shares. The overall order gives each next seat
   to the list furthest below its share.

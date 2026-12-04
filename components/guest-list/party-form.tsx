@@ -57,7 +57,6 @@ export function PartyForm({
       name,
       listId: draft.listId,
       guests,
-      tier: party?.tier ?? null,
       ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
     });
   };

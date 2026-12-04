@@ -1,9 +1,9 @@
 "use client";
 
 import { type MergedEntry, describeHeadcount, expectedAttendance, partyHeadcount } from "@/lib/guest-list/counting";
-import { AGE_CLASSES, type Party, type Plan, TIERS } from "@/lib/guest-list/model";
+import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
 
-import { Modal, SeatBadge, TierChip, btnDanger, btnPrimary, btnSecondary, muted } from "./ui";
+import { Modal, SeatBadge, btnDanger, btnPrimary, btnSecondary, muted } from "./ui";
 
 /** Details for one party, the seats needed through it, and every way to re-rank it. */
 export function PartySheet({
@@ -26,7 +26,7 @@ export function PartySheet({
   onDelete: () => void;
 }) {
   const h = partyHeadcount(party, plan.settings);
-  const tier = party.tier ? TIERS[party.tier - 1] : null;
+  const ranked = entry !== undefined;
   const list = plan.lists.length > 1 ? plan.lists.find((l) => l.id === party.listId)?.name : null;
   const decline = plan.settings.declinePercent;
   return (
@@ -45,7 +45,7 @@ export function PartySheet({
             Edit guests
           </button>
           <button className={btnPrimary} onClick={onRerank}>
-            {party.tier ? "Re-rank" : "Place"}
+            {ranked ? "Re-rank" : "Place"}
           </button>
         </>
       }
@@ -53,15 +53,14 @@ export function PartySheet({
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-2">
           <SeatBadge seats={h.seats} />
-          {tier && party.tier && <TierChip tier={party.tier} label={tier.short} />}
           {list && <span className={`text-sm ${muted}`}>{list}</span>}
-          {!party.tier && <span className={`text-sm ${muted}`}>Not ranked yet</span>}
+          {!ranked && <span className={`text-sm ${muted}`}>Not ranked yet</span>}
         </div>
 
         {entry && (
           <div className="rounded-xl bg-rose-50 p-4 dark:bg-rose-950/60">
             <p className="text-sm text-rose-900 dark:text-rose-100">
-              #{entry.position} overall. To invite everyone through here you need
+              #{entry.position}{plan.lists.length > 1 ? " overall" : ""}. To invite everyone through here you need
             </p>
             <p className="mt-1 text-3xl font-semibold tabular-nums text-rose-900 dark:text-rose-50">{entry.cumulative.seats} seats</p>
             <p className="text-sm text-rose-900/80 dark:text-rose-100/80">
@@ -89,7 +88,7 @@ export function PartySheet({
         )}
         {party.note && <p className={`text-sm ${muted}`}>{party.note}</p>}
 
-        {party.tier && (
+        {ranked && (
           <div className="flex flex-wrap gap-2">
             <button className={btnSecondary} onClick={() => onNudge(-1)}>
               ↑ Move up

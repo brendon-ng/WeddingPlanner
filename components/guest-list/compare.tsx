@@ -1,37 +1,57 @@
 "use client";
 
 import { partyHeadcount } from "@/lib/guest-list/counting";
-import { AGE_CLASSES, type Party, type Plan, TIERS, type Tier } from "@/lib/guest-list/model";
-import { type Answer, type Placement, opponentId, questionsLeft } from "@/lib/guest-list/placement";
+import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
+import { type Answer, type Placement, START_HINTS, type StartHint, opponentId, questionsLeft } from "@/lib/guest-list/placement";
 
-import { Modal, SeatBadge, TierChip, btnGhost, btnSecondary, card, muted, tierStyles } from "./ui";
+import { Modal, SeatBadge, btnGhost, btnSecondary, card, muted } from "./ui";
 
-/** First question for a party: a gut-feel tier, so comparisons stay among similar parties. */
-export function TierPicker({
+/**
+ * Optional head start before comparisons. It only picks who the party is
+ * compared with first; the search still covers the whole list.
+ */
+export function HintPicker({
   party,
+  rankedCount,
   onPick,
   onClose,
 }: {
   party: Party;
-  onPick: (tier: Tier) => void;
+  rankedCount: number;
+  onPick: (hint: StartHint) => void;
   onClose: () => void;
 }) {
   return (
-    <Modal title={`How do you feel about ${party.name}?`} onClose={onClose}>
-      <p className={`mb-4 text-sm ${muted}`}>Pick a gut-feel group first. Then you&apos;ll compare them with others in that group.</p>
+    <Modal title={`Roughly where does ${party.name} land?`} onClose={onClose}>
+      <p className={`mb-4 text-sm ${muted}`}>
+        {rankedCount} parties are ranked so far. Your guess only picks the first comparison. The questions decide the final spot, anywhere in the list.
+      </p>
       <div className="grid gap-3">
-        {TIERS.map((t) => (
+        {START_HINTS.map((h) => (
           <button
-            key={t.value}
-            onClick={() => onPick(t.value)}
-            className={`${card} flex min-h-16 items-center gap-3 px-4 py-3 text-left transition hover:border-rose-400 active:bg-stone-50 dark:hover:border-rose-500 dark:active:bg-stone-800`}
+            key={h.value}
+            onClick={() => onPick(h.value)}
+            className={`${card} flex min-h-14 items-center gap-3 px-4 py-3 text-left transition hover:border-rose-400 active:bg-stone-50 dark:hover:border-rose-500 dark:active:bg-stone-800`}
           >
-            <span className={`h-3 w-3 shrink-0 rounded-full ${tierStyles[t.value].dot}`} aria-hidden />
-            <span className="font-medium">{t.label}</span>
+            <HintGlyph fraction={h.fraction} />
+            <span className="font-medium">{h.label}</span>
           </button>
         ))}
       </div>
     </Modal>
+  );
+}
+
+/** A small column of bars with a marker showing where in the list the hint starts. */
+function HintGlyph({ fraction }: { fraction: number | null }) {
+  const rows = [0, 1, 2, 3, 4];
+  const at = fraction === null ? -1 : Math.round(fraction * 4);
+  return (
+    <span className="flex w-6 shrink-0 flex-col gap-0.5" aria-hidden>
+      {rows.map((r) => (
+        <span key={r} className={`h-1 rounded-full ${r === at ? "bg-rose-600" : "bg-stone-300 dark:bg-stone-700"}`} />
+      ))}
+    </span>
   );
 }
 
@@ -86,13 +106,9 @@ export function CompareView({
   const other = otherId ? byId.get(otherId) : null;
   if (!subject || !other) return null;
   const left = questionsLeft(placement);
-  const tier = TIERS.find((t) => t.value === placement.tier)!;
   return (
     <section aria-labelledby="compare-q" className="space-y-4">
       <div className="space-y-1 text-center">
-        <div className="flex justify-center">
-          <TierChip tier={placement.tier} label={tier.short} />
-        </div>
         <h2 id="compare-q" className="font-serif text-2xl sm:text-3xl">
           If only one could come, who?
         </h2>

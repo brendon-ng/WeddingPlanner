@@ -2,8 +2,6 @@
 
 import { useEffect, useId, useRef } from "react";
 
-import type { Tier } from "@/lib/guest-list/model";
-
 export const btn =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50";
 export const btnPrimary = `${btn} bg-rose-700 text-white hover:bg-rose-800 active:bg-rose-900 dark:bg-rose-600 dark:hover:bg-rose-500`;
@@ -16,21 +14,6 @@ export const field =
 export const input = `${field} w-full`;
 export const card = "rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900";
 export const muted = "text-stone-600 dark:text-stone-400";
-
-export const tierStyles: Record<Tier, { dot: string; chip: string }> = {
-  1: {
-    dot: "bg-rose-600",
-    chip: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200",
-  },
-  2: {
-    dot: "bg-amber-500",
-    chip: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  },
-  3: {
-    dot: "bg-sky-500",
-    chip: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
-  },
-};
 
 /** Bottom sheet on phones, centred dialog on wider screens. Closes on Escape or backdrop tap. */
 export function Modal({
@@ -95,15 +78,6 @@ export function SeatBadge({ seats, className = "" }: { seats: number; className?
       className={`inline-flex shrink-0 items-center rounded-full bg-stone-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-stone-700 dark:bg-stone-800 dark:text-stone-200 ${className}`}
     >
       {seats} {seats === 1 ? "seat" : "seats"}
-    </span>
-  );
-}
-
-export function TierChip({ tier, label }: { tier: Tier; label: string }) {
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${tierStyles[tier].chip}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${tierStyles[tier].dot}`} aria-hidden />
-      {label}
     </span>
   );
 }

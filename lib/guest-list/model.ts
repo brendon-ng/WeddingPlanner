@@ -3,8 +3,9 @@
  *
  * The unit of ranking is a *party*: a group of named guests (and plus-ones) who
  * are invited together and take that many seats. Each party sits on one *list*
- * ("Ours", "Alex's", "Family", ...). Each list keeps its own ranking, split into
- * three gut-feel tiers; the overall order merges the lists by their seat shares.
+ * ("Ours", "Alex's", "Family", ...). Each list keeps one continuous ranking,
+ * built only from pairwise comparisons; the overall order merges the lists by
+ * their seat shares.
  */
 
 export type AgeClass = "adult" | "teen" | "child" | "infant";
@@ -24,22 +25,11 @@ export type Guest = {
   plusOne: boolean;
 };
 
-/** 1 = can't imagine the day without them, 2 = really want them, 3 = if there's room. */
-export type Tier = 1 | 2 | 3;
-
-export const TIERS: { value: Tier; label: string; short: string }[] = [
-  { value: 1, label: "Can't imagine the day without them", short: "Essential" },
-  { value: 2, label: "Really want them there", short: "Wanted" },
-  { value: 3, label: "If there's room", short: "If room" },
-];
-
 export type Party = {
   id: string;
   name: string;
   listId: string;
   guests: Guest[];
-  /** null until the party has been placed in the ranking. */
-  tier: Tier | null;
   note?: string;
 };
 
@@ -67,7 +57,7 @@ export type Plan = {
   title: string;
   lists: GuestListBucket[];
   parties: Party[];
-  /** Ranked party ids per `${listId}:${tier}`, best first. */
+  /** Ranked party ids per list id, best first. A party not in its list's ranking is unplaced. */
   ranks: Record<string, string[]>;
   settings: Settings;
   updatedAt: number;
@@ -131,10 +121,6 @@ export function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function rankKey(listId: string, tier: Tier): string {
-  return `${listId}:${tier}`;
-}
-
 export function emptyPlan(): Plan {
   return {
     version: 1,
@@ -154,43 +140,56 @@ export function normalizePlan(raw: unknown): Plan {
   const p = raw as Partial<Plan>;
   const lists = Array.isArray(p.lists) && p.lists.length > 0 ? p.lists : base.lists;
   const listIds = new Set(lists.map((l) => l.id));
-  const parties = (Array.isArray(p.parties) ? p.parties : []).map((party) => ({
-    ...party,
-    listId: listIds.has(party.listId) ? party.listId : lists[0].id,
-    guests: Array.isArray(party.guests) ? party.guests : [],
-    tier: party.tier ?? null,
-  }));
+  const parties: Party[] = (Array.isArray(p.parties) ? p.parties : []).map((party) => {
+    const { id, name, listId, guests, note } = party;
+    return {
+      id,
+      name,
+      listId: listIds.has(listId) ? listId : lists[0].id,
+      guests: Array.isArray(guests) ? guests : [],
+      ...(note ? { note } : {}),
+    };
+  });
+  // Early versions ranked within three tiers, keyed `${listId}:1|2|3`. Join them in order.
+  const rawRanks = p.ranks && typeof p.ranks === "object" ? p.ranks : {};
+  const ranks: Record<string, string[]> = {};
+  for (const l of lists) {
+    ranks[l.id] = [
+      ...(rawRanks[l.id] ?? []),
+      ...(rawRanks[`${l.id}:1`] ?? []),
+      ...(rawRanks[`${l.id}:2`] ?? []),
+      ...(rawRanks[`${l.id}:3`] ?? []),
+    ];
+  }
   const plan: Plan = {
     version: 1,
     title: typeof p.title === "string" ? p.title : base.title,
     lists,
     parties,
-    ranks: p.ranks && typeof p.ranks === "object" ? p.ranks : {},
+    ranks,
     settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0,
   };
   return repairRanks(plan);
 }
 
-/**
- * Makes `ranks` agree with each party's list and tier: drops stale ids, and
- * marks a party unranked if it claims a tier but appears in no ranking.
- */
+/** Makes `ranks` agree with the parties: each id once, on its own list, and only ids that exist. */
 export function repairRanks(plan: Plan): Plan {
   const ranks: Record<string, string[]> = {};
   const seen = new Set<string>();
   const byId = new Map(plan.parties.map((p) => [p.id, p]));
   for (const list of plan.lists) {
-    for (const tier of [1, 2, 3] as Tier[]) {
-      const key = rankKey(list.id, tier);
-      ranks[key] = (plan.ranks[key] ?? []).filter((id) => {
-        const party = byId.get(id);
-        if (!party || seen.has(id) || party.listId !== list.id || party.tier !== tier) return false;
-        seen.add(id);
-        return true;
-      });
-    }
+    ranks[list.id] = (plan.ranks[list.id] ?? []).filter((id) => {
+      const party = byId.get(id);
+      if (!party || seen.has(id) || party.listId !== list.id) return false;
+      seen.add(id);
+      return true;
+    });
   }
-  const parties = plan.parties.map((p) => (p.tier !== null && !seen.has(p.id) ? { ...p, tier: null } : p));
-  return { ...plan, parties, ranks };
+  return { ...plan, ranks };
+}
+
+/** Ids of every party that has a place in its list's ranking. */
+export function rankedIds(plan: Plan): Set<string> {
+  return new Set(Object.values(plan.ranks).flat());
 }

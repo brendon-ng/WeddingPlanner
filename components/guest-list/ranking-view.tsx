@@ -3,9 +3,9 @@
 import { Fragment, useMemo, useState } from "react";
 
 import { type MergedEntry, cutoffFor, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList } from "@/lib/guest-list/counting";
-import { type Plan, TIERS } from "@/lib/guest-list/model";
+import type { Plan } from "@/lib/guest-list/model";
 
-import { SeatBadge, TierChip, card, field, muted, tierStyles } from "./ui";
+import { SeatBadge, card, field, muted } from "./ui";
 
 /**
  * The ranking. "Overall" merges every list by seat share and shows a running
@@ -90,7 +90,7 @@ export function RankingView({ plan, onOpen }: { plan: Plan; onOpen: (partyId: st
           </ol>
         </>
       ) : (
-        <ListTiers plan={plan} listId={activeView} order={order} onOpen={onOpen} />
+        <ListRanking plan={plan} listId={activeView} order={order} onOpen={onOpen} />
       )}
     </div>
   );
@@ -118,7 +118,6 @@ function Row({
   onOpen: (id: string) => void;
 }) {
   const { party } = entry;
-  const tier = party.tier!;
   return (
     <li>
       <button
@@ -126,7 +125,6 @@ function Row({
         className={`flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-stone-50 active:bg-stone-100 dark:hover:bg-stone-800/60 ${dim ? "opacity-55" : ""}`}
       >
         <span className={`w-7 shrink-0 text-right text-sm tabular-nums ${muted}`}>{entry.position}</span>
-        <span className={`h-2 w-2 shrink-0 rounded-full ${tierStyles[tier].dot}`} aria-label={TIERS[tier - 1].short} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{party.name}</span>
           <span className={`block truncate text-xs ${muted}`}>
@@ -144,11 +142,11 @@ function Row({
   );
 }
 
-function ListTiers({ plan, listId, order, onOpen }: { plan: Plan; listId: string; order: MergedEntry[]; onOpen: (id: string) => void }) {
+/** One list's own ranking, with its running seat total and each party's overall position. */
+function ListRanking({ plan, listId, order, onOpen }: { plan: Plan; listId: string; order: MergedEntry[]; onOpen: (id: string) => void }) {
   const ranked = rankedForList(plan, listId);
   const pos = new Map(order.map((e) => [e.party.id, e.position]));
   if (ranked.length === 0) return <p className={`text-sm ${muted}`}>No one ranked on this list yet.</p>;
-  // Position and running seat total within this list, precomputed for each party.
   const running = new Map<string, { n: number; seats: number; own: number }>();
   ranked.reduce((acc, p, i) => {
     const own = partyHeadcount(p, plan.settings).seats;
@@ -156,41 +154,28 @@ function ListTiers({ plan, listId, order, onOpen }: { plan: Plan; listId: string
     return acc + own;
   }, 0);
   return (
-    <div className="space-y-4">
-      {TIERS.map((t) => {
-        const parties = ranked.filter((p) => p.tier === t.value);
-        if (parties.length === 0) return null;
+    <ol className={`${card} divide-y divide-stone-200 overflow-hidden dark:divide-stone-800`}>
+      {ranked.map((p) => {
+        const r = running.get(p.id)!;
         return (
-          <section key={t.value} className="space-y-2">
-            <h3 className="flex items-center gap-2">
-              <TierChip tier={t.value} label={t.label} />
-            </h3>
-            <ol className={`${card} divide-y divide-stone-200 overflow-hidden dark:divide-stone-800`}>
-              {parties.map((p) => {
-                const r = running.get(p.id)!;
-                return (
-                  <li key={p.id}>
-                    <button
-                      onClick={() => onOpen(p.id)}
-                      className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-stone-50 active:bg-stone-100 dark:hover:bg-stone-800/60"
-                    >
-                      <span className={`w-7 shrink-0 text-right text-sm tabular-nums ${muted}`}>{r.n}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{p.name}</span>
-                        <span className={`block text-xs ${muted}`}>#{pos.get(p.id)} overall</span>
-                      </span>
-                      <span className="flex shrink-0 flex-col items-end gap-0.5">
-                        <SeatBadge seats={r.own} />
-                        <span className={`text-xs tabular-nums ${muted}`}>{r.seats} on list</span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
+          <li key={p.id}>
+            <button
+              onClick={() => onOpen(p.id)}
+              className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-stone-50 active:bg-stone-100 dark:hover:bg-stone-800/60"
+            >
+              <span className={`w-7 shrink-0 text-right text-sm tabular-nums ${muted}`}>{r.n}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{p.name}</span>
+                <span className={`block text-xs ${muted}`}>#{pos.get(p.id)} overall</span>
+              </span>
+              <span className="flex shrink-0 flex-col items-end gap-0.5">
+                <SeatBadge seats={r.own} />
+                <span className={`text-xs tabular-nums ${muted}`}>{r.seats} on list</span>
+              </span>
+            </button>
+          </li>
         );
       })}
-    </div>
+    </ol>
   );
 }

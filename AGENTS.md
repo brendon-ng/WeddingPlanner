@@ -8,7 +8,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 One app for now: **The Cutoff**, a guest list ranker. Couples add *parties*
 (named guests and plus-ones, with age classes), place each one by answering
-"if only one could come, who?" (binary insertion within a gut-feel tier), and
+"if only one could come, who?" (binary insertion into one continuous list), and
 see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
 
 - `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`

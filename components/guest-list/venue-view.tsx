@@ -3,11 +3,11 @@
 import { useMemo, useState } from "react";
 
 import { cutoffFor, describeHeadcount, expectedAttendance, mergedOrder, normalisedShares } from "@/lib/guest-list/counting";
-import { type Plan, type Settings, TIERS } from "@/lib/guest-list/model";
+import type { Plan, Settings } from "@/lib/guest-list/model";
 
-import { TierChip, btnSecondary, card, field, muted, tierStyles } from "./ui";
+import { btnSecondary, card, field, muted } from "./ui";
 
-/** Venue size → where the line falls, and tier totals → what size venue you need. */
+/** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
 export function VenueView({
   plan,
   onSettings,
@@ -25,14 +25,10 @@ export function VenueView({
   const shares = normalisedShares(plan);
   const multi = plan.lists.length > 1;
 
-  // Seats needed to invite everyone through the end of each tier (in the overall order).
-  const tierNeeds = TIERS.map((t) => {
-    let last = -1;
-    order.forEach((e, i) => {
-      if ((e.party.tier ?? 4) <= t.value) last = i;
-    });
-    return { tier: t, through: last >= 0 ? order[last] : null };
-  });
+  // Cutoff → venue: how far down the ranking the line sits (1-based position). Null means "everyone".
+  const [throughPick, setThroughPick] = useState<number | null>(null);
+  const through = Math.min(Math.max(throughPick ?? order.length, 1), Math.max(order.length, 1));
+  const at = order[through - 1];
 
   const addSize = () => {
     const n = Number.parseInt(newSize, 10);
@@ -53,19 +49,55 @@ export function VenueView({
     <div className="space-y-8">
       <section className="space-y-3">
         <h2 className="font-serif text-2xl">What size venue do we need?</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {tierNeeds.map(({ tier, through }) => (
-            <div key={tier.value} className={`${card} p-4`}>
-              <TierChip tier={tier.value} label={tier.value === 1 ? "Essentials only" : `Through ${tier.short.toLowerCase()}`} />
-              <p className="mt-2 text-3xl font-semibold tabular-nums">{through?.cumulative.seats ?? 0}</p>
-              <p className={`text-sm ${muted}`}>
-                seats{through ? ` · ${through.position} parties` : ""}
-                {decline > 0 && through ? ` · ~${expectedAttendance(through.cumulative.seats, decline)} attend` : ""}
+        <div className={`${card} space-y-4 p-4 sm:p-5`}>
+          <p className={`text-sm ${muted}`}>Drag to where you&apos;d draw the line.</p>
+          <div className="flex items-center gap-2">
+            <button
+              className={`${btnSecondary} w-11 shrink-0 px-0`}
+              aria-label="Move the line up one party"
+              disabled={through <= 1}
+              onClick={() => setThroughPick(through - 1)}
+            >
+              −
+            </button>
+            <input
+              type="range"
+              min={1}
+              max={order.length}
+              value={through}
+              onChange={(e) => setThroughPick(Number(e.target.value))}
+              aria-label="Cutoff position"
+              aria-valuetext={at ? `Through number ${through}, ${at.party.name}` : undefined}
+              className="h-11 min-w-0 flex-1 accent-rose-700"
+            />
+            <button
+              className={`${btnSecondary} w-11 shrink-0 px-0`}
+              aria-label="Move the line down one party"
+              disabled={through >= order.length}
+              onClick={() => setThroughPick(through + 1)}
+            >
+              +
+            </button>
+          </div>
+          {at && (
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+              <div>
+                <p className="text-4xl font-semibold tabular-nums">
+                  {at.cumulative.seats} <span className="text-lg font-normal">seats</span>
+                </p>
+                <p className={`text-sm ${muted}`}>
+                  {describeHeadcount(at.cumulative)}
+                  {decline > 0 && ` · about ${expectedAttendance(at.cumulative.seats, decline)} attend at ${decline}% declines`}
+                </p>
+              </div>
+              <p className="text-sm sm:text-right">
+                Top {through} of {order.length} parties, through{" "}
+                <PartyLink entry={at} onOpen={onOpen} />
               </p>
             </div>
-          ))}
+          )}
         </div>
-        {total && <p className={`text-sm ${muted}`}>Everyone ranked: {describeHeadcount(total)}. Tap any party on the List tab for the seats needed through that point.</p>}
+        {total && <p className={`text-sm ${muted}`}>Everyone ranked: {describeHeadcount(total)}. Tap any party on the List tab for its details.</p>}
       </section>
 
       <section className="space-y-3">
@@ -116,10 +148,7 @@ export function VenueView({
                   </button>
                 </header>
                 <div className="flex h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800" aria-hidden>
-                  {TIERS.map((t) => {
-                    const seats = c.included.filter((e) => e.party.tier === t.value).reduce((s, e) => s + e.headcount.seats, 0);
-                    return <span key={t.value} className={tierStyles[t.value].dot} style={{ width: `${total?.seats ? (seats / total.seats) * 100 : 0}%` }} />;
-                  })}
+                  <span className="bg-rose-600" style={{ width: `${fill * 100}%` }} />
                 </div>
                 <p className={`text-xs ${muted}`}>{Math.round(fill * 100)}% of everyone ranked</p>
                 {c.firstOut ? (

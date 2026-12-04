@@ -4,11 +4,11 @@ import { useCallback, useMemo, useState } from "react";
 
 import { addParty, deleteParty, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
 import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
-import { type Party, type Plan, type Tier, rankKey } from "@/lib/guest-list/model";
-import { type Answer, type Placement, answer, insertionIndex, isDone, startPlacement, undo } from "@/lib/guest-list/placement";
+import { type Party, type Plan } from "@/lib/guest-list/model";
+import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, startPlacement, undo } from "@/lib/guest-list/placement";
 import { samplePlan } from "@/lib/guest-list/sample";
 
-import { CompareView, TierPicker } from "./compare";
+import { CompareView, HintPicker } from "./compare";
 import { PartyForm } from "./party-form";
 import { PartySheet } from "./party-sheet";
 import { PlanProvider, usePlanStore } from "./plan-store";
@@ -45,18 +45,18 @@ export function GuestRanker() {
 function commitPlacement(plan: Plan, pl: Placement): Plan {
   const party = plan.parties.find((p) => p.id === pl.partyId);
   if (!party) return plan;
-  const current = (plan.ranks[rankKey(party.listId, pl.tier)] ?? []).filter((id) => id !== pl.partyId);
+  const current = (plan.ranks[party.listId] ?? []).filter((id) => id !== pl.partyId);
   const anchor = pl.ranked[insertionIndex(pl)];
   let index = anchor ? current.indexOf(anchor) : current.length;
   if (index < 0) index = current.length;
-  return placeParty(plan, pl.partyId, pl.tier, index);
+  return placeParty(plan, pl.partyId, index);
 }
 
 function RankerApp() {
   const { plan, update, replace } = usePlanStore();
   const [tab, setTab] = useState<Tab>("rank");
   const [form, setForm] = useState<{ party: Party | null } | null>(null);
-  const [tierFor, setTierFor] = useState<string | null>(null);
+  const [hintFor, setHintFor] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [justPlaced, setJustPlaced] = useState<string | null>(null);
@@ -64,12 +64,11 @@ function RankerApp() {
   const order = useMemo(() => (plan ? mergedOrder(plan) : []), [plan]);
 
   const begin = useCallback(
-    (partyId: string, tier: Tier) => {
+    (party: Party, hint: StartHint) => {
       if (!plan) return;
-      const party = plan.parties.find((p) => p.id === partyId);
-      if (!party) return;
-      const pl = startPlacement(partyId, tier, plan.ranks[rankKey(party.listId, tier)] ?? []);
-      setTierFor(null);
+      const partyId = party.id;
+      const pl = startPlacement(partyId, plan.ranks[party.listId] ?? [], hint);
+      setHintFor(null);
       setSheet(null);
       setTab("rank");
       if (isDone(pl)) {
@@ -103,7 +102,10 @@ function RankerApp() {
   const unranked = unrankedParties(plan);
   const byId = new Map(plan.parties.map((p) => [p.id, p]));
   const sheetParty = sheet ? byId.get(sheet) : undefined;
-  const tierParty = tierFor ? byId.get(tierFor) : undefined;
+  const hintParty = hintFor ? byId.get(hintFor) : undefined;
+  const rankedOthers = (party: Party) => (plan.ranks[party.listId] ?? []).filter((id) => id !== party.id).length;
+  /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
+  const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
   const placedEntry = justPlaced ? order.find((e) => e.party.id === justPlaced) : undefined;
   const totalSeats = order[order.length - 1]?.cumulative.seats ?? 0;
 
@@ -189,7 +191,7 @@ function RankerApp() {
                   <span className="font-medium">{placedEntry.cumulative.seats} seats</span>.
                 </p>
                 {unranked.length > 0 && (
-                  <button className={btnSecondary} onClick={() => setTierFor(unranked[0].id)}>
+                  <button className={btnSecondary} onClick={() => place(unranked[0])}>
                     Next: {unranked[0].name}
                   </button>
                 )}
@@ -207,7 +209,7 @@ function RankerApp() {
                         <span className={`block truncate text-xs ${muted}`}>{p.guests.map((g) => g.name).join(", ")}</span>
                       </button>
                       <SeatBadge seats={partyHeadcount(p, plan.settings).seats} />
-                      <button className={btnSecondary} onClick={() => setTierFor(p.id)}>
+                      <button className={btnSecondary} onClick={() => place(p)}>
                         Place
                       </button>
                     </li>
@@ -239,12 +241,19 @@ function RankerApp() {
             } else {
               update((p) => addParty(p, party));
               setForm(null);
-              setTierFor(party.id);
+              place(party);
             }
           }}
         />
       )}
-      {tierParty && <TierPicker party={tierParty} onPick={(tier) => begin(tierParty.id, tier)} onClose={() => setTierFor(null)} />}
+      {hintParty && (
+        <HintPicker
+          party={hintParty}
+          rankedCount={rankedOthers(hintParty)}
+          onPick={(hint) => begin(hintParty, hint)}
+          onClose={() => setHintFor(null)}
+        />
+      )}
       {sheetParty && (
         <PartySheet
           plan={plan}
@@ -257,7 +266,7 @@ function RankerApp() {
           }}
           onRerank={() => {
             setSheet(null);
-            setTierFor(sheetParty.id);
+            place(sheetParty);
           }}
           onNudge={(d) => update((p) => nudgeParty(p, sheetParty.id, d))}
           onDelete={() => {

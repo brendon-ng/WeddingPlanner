@@ -1,4 +1,4 @@
-import { type Guest, type Party, type Plan, type Settings, type Tier, rankKey } from "./model";
+import { type Guest, type Party, type Plan, type Settings, rankedIds } from "./model";
 
 /** Whether this guest is invited at all under the current kids and plus-one rules. */
 export function isInvited(guest: Guest, s: Settings): boolean {
@@ -46,21 +46,15 @@ export function partySize(party: Party): number {
   return party.guests.length;
 }
 
-/** Ranked parties on one list, best first, across tiers. */
+/** Ranked parties on one list, best first. */
 export function rankedForList(plan: Plan, listId: string): Party[] {
   const byId = new Map(plan.parties.map((p) => [p.id, p]));
-  const out: Party[] = [];
-  for (const tier of [1, 2, 3] as Tier[]) {
-    for (const id of plan.ranks[rankKey(listId, tier)] ?? []) {
-      const p = byId.get(id);
-      if (p) out.push(p);
-    }
-  }
-  return out;
+  return (plan.ranks[listId] ?? []).flatMap((id) => byId.get(id) ?? []);
 }
 
 export function unrankedParties(plan: Plan): Party[] {
-  return plan.parties.filter((p) => p.tier === null);
+  const ranked = rankedIds(plan);
+  return plan.parties.filter((p) => !ranked.has(p.id));
 }
 
 /** Normalised seat shares per list (sum to 1). A single list gets 1. */
