@@ -65,8 +65,9 @@ Code: `lib/guest-list/` (logic) and `components/guest-list/` (UI).
 
 - Firebase Auth (Google, email + password, email link) and one Firestore
   document per shared list. Security rules: `firestore.rules`.
-- With no `NEXT_PUBLIC_FIREBASE_CONFIG` at build time the app is browser-only
-  and never loads the Firebase SDK.
+- The Firebase web config is committed in `lib/firebase-config.ts`.
+  `NEXT_PUBLIC_FIREBASE_CONFIG=off` builds a browser-only app that never loads
+  the Firebase SDK.
 - Saves are debounced and run in a transaction; if a partner saved in between,
   the edits are merged three ways (`lib/guest-list/merge.ts`), so neither
   person's changes are lost.

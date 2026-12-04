@@ -37,10 +37,9 @@ jobs:
 
       # GITHUB_REPOSITORY ("owner/repo") is set by Actions; next.config.ts reads it
       # to derive the /<repo> basePath, so a repo rename can't break asset URLs.
-      # Firebase web config for sign-in and shared lists, from the repository
-      # variable FIREBASE_CONFIG (Settings → Secrets and variables → Actions →
-      # Variables). Unset, the site builds browser-only. These values are public
-      # by design; firestore.rules is what protects the data.
+      # The Firebase web config is committed in lib/firebase-config.ts. The
+      # optional repository variable FIREBASE_CONFIG overrides it (another
+      # project, or "off" for a browser-only site).
       - name: Build static export
         run: npm run build
         env:

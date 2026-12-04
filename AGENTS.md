@@ -29,9 +29,10 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
 
 - Free Spark plan only. Never add anything that needs billing (Cloud
   Functions, paid Auth features). Setup steps: `docs/firebase-setup.md`.
-- Config comes from `NEXT_PUBLIC_FIREBASE_CONFIG` at build time (repo variable
-  `FIREBASE_CONFIG` in `deploy.yml`, Vercel env for previews). Unset, the app
-  must keep working browser-only.
+- The web config (public by design) is committed in `lib/firebase-config.ts`.
+  `NEXT_PUBLIC_FIREBASE_CONFIG` overrides it at build time (emulators, another
+  project), and `NEXT_PUBLIC_FIREBASE_CONFIG=off` builds browser-only, which
+  must keep working.
 - `firestore.rules` is the only access control. Change it with the data shape,
   test it against the emulator (`firebase.json`), and tell the owner to
   re-publish it in the console.

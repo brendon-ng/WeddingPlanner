@@ -1,8 +1,8 @@
 # Firebase setup (sign-in and shared lists)
 
-The Cutoff works without this: with no Firebase config it runs browser-only
-(saved on the device, with export/import). These steps turn on accounts and
-partner sharing. Everything here is on Firebase's free **Spark** plan; never add
+These steps set up the Firebase project behind accounts and partner sharing.
+They're done for the live project (`wedding-planning-34bd3`); keep them for
+reference or for a new project. Everything here is on Firebase's free **Spark** plan; never add
 a billing account and it can't charge anything.
 
 About 10 minutes, all in the browser.
@@ -55,25 +55,16 @@ project id.
 
 Re-publish the rules whenever `firestore.rules` changes in a later PR.
 
-## 5. Give the config to the builds
+## 5. The config in the app
 
-**GitHub Pages (production):** in the repo, **Settings → Secrets and variables
-→ Actions → Variables tab → New repository variable**:
+The project's web config is committed in `lib/firebase-config.ts`, so GitHub
+Pages, Vercel previews and local dev all use it with no settings to manage. If
+you ever make a new Firebase project, replace `PROJECT_CONFIG` there.
 
-- Name: `FIREBASE_CONFIG`
-- Value: the config object from step 1. Paste it as-is; the console's
-  `{ apiKey: "…", … }` form and JSON both work.
-
-It's a *variable*, not a secret, because it's public anyway. The next deploy
-picks it up: merge to `main`, or **Actions → Deploy to GitHub Pages → Run
-workflow**.
-
-**Vercel previews:** project **wedding-planner → Settings → Environment
-Variables**: name `NEXT_PUBLIC_FIREBASE_CONFIG`, same value, environment
-**Preview**. Redeploy a preview to pick it up.
-
-**Local dev:** put `NEXT_PUBLIC_FIREBASE_CONFIG=…` in `.env.local` (see
-`.env.example`), or run against the emulators instead (below).
+To point one build elsewhere, set `NEXT_PUBLIC_FIREBASE_CONFIG` (e.g. in
+`.env.local`; the console snippet or JSON both parse), or set it to `off` for
+a browser-only build. On GitHub Pages the optional repository variable
+`FIREBASE_CONFIG` does the same.
 
 ## Free-plan limits
 
