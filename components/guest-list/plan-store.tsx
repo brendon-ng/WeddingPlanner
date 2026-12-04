@@ -55,6 +55,8 @@ export type CloudState = {
   deviceList: { parties: number } | null;
   /** The page was opened from an email sign-in link in a browser that didn't ask for it. */
   emailLinkPending: boolean;
+  /** Opened a sign-in link that another device asked for: passing it back to that device. */
+  handoff: null | "sending" | "done";
   /** One-off confirmation, e.g. after moving the device list into the account. */
   notice: string | null;
 };
@@ -76,6 +78,9 @@ type Store = {
     discardDeviceList: () => void;
     resetInvite: () => Promise<void>;
     completeEmailLink: (email: string) => Promise<void>;
+    sendEmailLink: (email: string) => Promise<void>;
+    sendVerification: () => Promise<void>;
+    clearHandoff: () => void;
     clearEmailLinkPending: () => void;
     clearNotice: () => void;
     retry: () => void;
@@ -172,6 +177,7 @@ class PlanSync {
         invite: null,
         deviceList: null,
         emailLinkPending: false,
+        handoff: null,
         notice: null,
       },
     };
@@ -208,11 +214,19 @@ class PlanSync {
       if (e.key === LOCAL_KEY && !this.user) this.set({ plan: normalizePlan(readJson(LOCAL_KEY)) });
     };
     const onOnline = () => this.retry();
+    // Back from confirming their email in another tab or the mail app: pick it up.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && this.snap.cloud.user?.needsVerify) void this.refreshUser();
+    };
     window.addEventListener("storage", onStorage);
     window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     this.cleanups.push(() => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     });
 
     if (!firebaseConfig) return;
@@ -225,16 +239,26 @@ class PlanSync {
       window.history.replaceState(null, "", url.toString());
     }
 
+    // React may start, stop and start again (dev strict mode): only the latest run sets things up.
+    const run = ++this.run;
     import("@/lib/guest-list/cloud")
       .then((cloud) => {
-        if (this.stopped) return;
+        if (this.stopped || run !== this.run) return;
         this.cloud = cloud;
         this.set({}, { auth: cloud });
         if (cloud.isEmailLink()) {
-          const email = cloud.rememberedLinkEmail();
-          if (email) cloud.completeEmailLink(email).catch((e) => this.fail(cloud.authErrorMessage(e)));
-          else this.set({}, { emailLinkPending: true });
+          const plan = cloud.emailLinkPlan();
+          if (plan.kind === "here") cloud.completeEmailLink(plan.email).catch((e) => this.fail(cloud.authErrorMessage(e)));
+          else if (plan.kind === "handoff") {
+            this.set({}, { handoff: "sending" });
+            cloud
+              .handOffEmailLink(plan.id)
+              .then(() => this.set({}, { handoff: "done" }))
+              // Couldn't reach the other device: sign in here instead.
+              .catch(() => this.set({}, { handoff: null, emailLinkPending: true }));
+          } else this.set({}, { emailLinkPending: true });
         }
+        this.watchLink();
         const code = readRaw(JOIN_KEY);
         if (code) void this.loadInvite(code);
         this.cleanups.push(cloud.watchUser((u) => void this.onUser(u)));
@@ -248,7 +272,43 @@ class PlanSync {
     this.unsubPlan = null;
     if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    if (this.verifyTimer) clearInterval(this.verifyTimer);
+    this.verifyTimer = null;
+    this.stopLinkWatch?.();
+    this.stopLinkWatch = null;
     for (const c of this.cleanups.splice(0)) c();
+  }
+
+  private run = 0;
+  private stopLinkWatch: (() => void) | null = null;
+  private verifyTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** While signed out with a sign-in link out, listen for it to be opened on another device. */
+  private watchLink() {
+    this.stopLinkWatch?.();
+    this.stopLinkWatch = null;
+    if (!this.cloud || this.user) return;
+    this.stopLinkWatch = this.cloud.watchHandoff((e) => this.fail(this.cloud?.authErrorMessage(e) ?? "Couldn't sign in."));
+  }
+
+  /** While the address is unconfirmed, check every few seconds so confirming on a phone shows up here. */
+  private pollVerify() {
+    const needs = !!this.snap.cloud.user?.needsVerify;
+    if (!needs || this.stopped) {
+      if (this.verifyTimer) clearInterval(this.verifyTimer);
+      this.verifyTimer = null;
+      return;
+    }
+    if (this.verifyTimer) return;
+    const until = Date.now() + 30 * 60 * 1000;
+    this.verifyTimer = setInterval(() => {
+      if (Date.now() > until) {
+        if (this.verifyTimer) clearInterval(this.verifyTimer);
+        this.verifyTimer = null;
+        return;
+      }
+      if (document.visibilityState === "visible") void this.refreshUser();
+    }, 4000);
   }
 
   private fail(message: string) {
@@ -260,6 +320,11 @@ class PlanSync {
   private async onUser(u: CloudUser | null) {
     const prev = this.user;
     this.set({}, { user: u });
+    this.pollVerify();
+    if (u) {
+      this.stopLinkWatch?.();
+      this.stopLinkWatch = null;
+    }
     if (!u) {
       this.detach();
       this.set({}, { sync: "off", members: [], inviteLink: null, dirty: false });
@@ -568,6 +633,29 @@ class PlanSync {
     await cloud.resetInvite(this.planId, this.inviteCode, u, this.plan?.title ?? "");
   };
 
+  private async refreshUser() {
+    try {
+      const u = await this.cloud?.refreshUser();
+      if (u && u.uid === this.user?.uid) {
+        this.set({}, { user: u });
+        this.pollVerify();
+      }
+    } catch {
+      // Offline: try again next time the page comes back into view.
+    }
+  }
+
+  sendVerification = async () => {
+    await this.cloud?.sendVerification();
+  };
+
+  sendEmailLink = async (email: string) => {
+    await this.cloud?.sendEmailLink(email);
+    this.watchLink();
+  };
+
+  clearHandoff = () => this.set({}, { handoff: null });
+
   completeEmailLink = async (email: string) => {
     await this.cloud?.completeEmailLink(email);
     this.set({}, { emailLinkPending: false });
@@ -609,6 +697,9 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     discardDeviceList: sync.discardDeviceList,
     resetInvite: sync.resetInvite,
     completeEmailLink: sync.completeEmailLink,
+    sendEmailLink: sync.sendEmailLink,
+    sendVerification: sync.sendVerification,
+    clearHandoff: sync.clearHandoff,
     clearEmailLinkPending: sync.clearEmailLinkPending,
     clearNotice: sync.clearNotice,
     retry: sync.retry,

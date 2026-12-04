@@ -26,6 +26,8 @@ export function AccountLayer({ children }: { children: React.ReactNode }) {
   const [signIn, setSignIn] = useState(false);
   const user = cloud.user;
   const invite = cloud.invite;
+  // Signed in (here, or by opening the email link on another device): the dialog's job is done.
+  if (signIn && user) setSignIn(false);
 
   return (
     <OpenSignIn.Provider value={() => setSignIn(true)}>
@@ -36,6 +38,8 @@ export function AccountLayer({ children }: { children: React.ReactNode }) {
             onClose={() => setSignIn(false)}
             reason={invite?.info ? `Sign in to join ${invite.info.invitedBy}'s guest list.` : undefined}
           />
+        ) : cloud.handoff ? (
+          <HandoffDialog onSignInHere={() => setSignIn(true)} />
         ) : cloud.emailLinkPending ? (
           <EmailLinkDialog />
         ) : invite && user !== undefined ? (
@@ -51,7 +55,7 @@ export function AccountLayer({ children }: { children: React.ReactNode }) {
 type Mode = "password" | "create" | "link";
 
 function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: string }) {
-  const { cloud } = usePlanStore();
+  const { cloud, actions } = usePlanStore();
   const auth = cloud.auth;
   const formId = useId();
   const [mode, setMode] = useState<Mode>("password");
@@ -84,7 +88,7 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
     const addr = email.trim();
     if (mode === "password") void run("form", () => auth!.signInWithPassword(addr, password), onClose);
     else if (mode === "create") void run("form", () => auth!.createAccount(addr, password, name), onClose);
-    else void run("form", () => auth!.sendEmailLink(addr), () => setLinkSent(addr));
+    else void run("form", () => actions.sendEmailLink(addr), () => setLinkSent(addr));
   };
 
   const actionLabel =
@@ -114,7 +118,12 @@ function SignInDialog({ onClose, reason }: { onClose: () => void; reason?: strin
           <p className="text-sm">
             We sent a sign-in link to <span className="font-medium">{linkSent}</span>.
           </p>
-          <p className="text-sm text-muted-foreground">Open it on this device to finish signing in. It can take a minute, and may land in spam.</p>
+          <p className="text-sm text-muted-foreground">
+            Open it on this device or any other, like your phone. Either way, this page signs you in by itself. It can take a minute to arrive, and may land in spam.
+          </p>
+          <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground" role="status">
+            <Loader2 className="size-3.5 animate-spin" /> Waiting for you to open the link
+          </p>
           <Button variant="outline" className="mt-2" onClick={() => setLinkSent(null)}>
             Use a different email
           </Button>
@@ -261,6 +270,42 @@ function Field({ label, hint, extra, children }: { label: string; hint?: string;
       {cloneElement(children as React.ReactElement<{ id?: string }>, { id })}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
+  );
+}
+
+/** Opened a sign-in link on a different device from the one that asked for it. */
+function HandoffDialog({ onSignInHere }: { onSignInHere: () => void }) {
+  const { cloud, actions } = usePlanStore();
+  const done = cloud.handoff === "done";
+  return (
+    <Modal
+      title={done ? "You're signed in" : "Signing you in"}
+      onClose={actions.clearHandoff}
+      footer={
+        done ? (
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                actions.clearHandoff();
+                onSignInHere();
+              }}
+            >
+              Sign in here too
+            </Button>
+            <Button onClick={actions.clearHandoff}>Done</Button>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-col items-center gap-3 py-4 text-center">
+        <span className={cn("grid size-12 place-items-center rounded-full", done ? "animate-pick bg-success/10 text-success" : "bg-muted text-muted-foreground")}>
+          {done ? <Check className="size-5" /> : <Loader2 className="size-5 animate-spin" />}
+        </span>
+        <p className="text-sm">{done ? "Go back to the device where you asked for the link. It's signed in now." : "Passing the sign-in to the device where you asked for it…"}</p>
+        {done && <p className="text-sm text-muted-foreground">You can close this page. To use the app on this device too, sign in here.</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -533,6 +578,8 @@ function SignedInCard({ state }: { state: CloudState }) {
         </div>
       )}
 
+      {user.needsVerify && <ConfirmEmail email={user.email ?? ""} />}
+
       {state.deviceList && (
         <div className="flex animate-in flex-col gap-3 p-5 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
@@ -552,6 +599,43 @@ function SignedInCard({ state }: { state: CloudState }) {
 
       <Sharing state={state} />
     </Card>
+  );
+}
+
+/** Password sign-ups confirm their address so a later Google sign-in on it doesn't replace the password. */
+function ConfirmEmail({ email }: { email: string }) {
+  const { actions } = usePlanStore();
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  return (
+    <div className="flex animate-in flex-col gap-3 p-5 sm:flex-row sm:items-center">
+      <span className="hidden size-9 shrink-0 place-items-center rounded-full bg-brand-soft text-brand sm:grid">
+        <Mail className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">Confirm your email</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Open the link we sent to <span className="font-medium text-foreground">{email}</span>, on any device. Then your password keeps working if you also sign in with Google.
+        </p>
+        {state === "error" && <p className="mt-1 text-sm text-destructive">Couldn&apos;t send it. Wait a minute and try again.</p>}
+      </div>
+      <Button
+        variant="outline"
+        disabled={state === "sending" || state === "sent"}
+        onClick={async () => {
+          setState("sending");
+          try {
+            await actions.sendVerification();
+            setState("sent");
+          } catch {
+            setState("error");
+          }
+        }}
+        className="w-full sm:w-auto"
+      >
+        {state === "sending" ? <Loader2 className="animate-spin" /> : state === "sent" ? <Check className="text-success" /> : <RefreshCw />}
+        {state === "sent" ? "Sent" : "Resend"}
+      </Button>
+    </div>
   );
 }
 
