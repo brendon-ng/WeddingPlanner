@@ -45,6 +45,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   onSnapshot,
   query,
   runTransaction,
@@ -73,11 +74,25 @@ export type CloudUser = {
 };
 
 let connected = false;
+/**
+ * Safari, and every browser on iPhone and iPad, since Safari 26.4: Firestore's
+ * streaming connection receives the data at once but WebKit doesn't hand it over
+ * until the server's next keep-alive, so reads and live updates stall for 10 to
+ * 30 seconds. Long polling avoids it. https://github.com/firebase/firebase-js-sdk/issues/9789
+ */
+function isWebKit(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  return ios || (/AppleWebKit/.test(ua) && !/Chrome\/|Chromium|Edg\/|Android/.test(ua));
+}
+
 function services() {
   if (!firebaseConfig) throw new Error("Firebase is not configured");
-  const app = getApps()[0] ?? initializeApp(firebaseConfig);
+  const existing = getApps()[0];
+  const app = existing ?? initializeApp(firebaseConfig);
   const auth = getAuth(app);
-  const db = getFirestore(app);
+  const db = existing ? getFirestore(app) : initializeFirestore(app, isWebKit() ? { experimentalForceLongPolling: true } : {});
   if (firebaseEmulators && !connected) {
     connected = true;
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
