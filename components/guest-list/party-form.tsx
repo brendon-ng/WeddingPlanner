@@ -10,7 +10,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, newId } from "@/lib/guest-list/model";
 
-import { Modal, haptic, useIsPhone } from "./ui";
+import { Modal, haptic, revealGroup, useIsPhone } from "./ui";
 
 const label = "text-sm font-medium";
 const help = "text-xs text-muted-foreground";
@@ -81,7 +81,7 @@ export function PartyForm({
   // Focus a guest field that was just added.
   useEffect(() => {
     if (!focusId) return;
-    refs.current.get(focusId)?.focus();
+    refs.current.get(focusId)?.focus({ preventScroll: true });
   }, [focusId]);
 
   const setGuest = (id: string, patch: Partial<Guest>) =>
@@ -188,6 +188,7 @@ export function PartyForm({
           e.preventDefault();
           save();
         }}
+        onFocus={(e) => revealGroup(e.target)}
         onKeyDownCapture={(e) => {
           // Cmd/Ctrl+Enter saves from any field.
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -197,7 +198,7 @@ export function PartyForm({
           }
         }}
       >
-        <div className="space-y-2">
+        <div data-group className="space-y-2">
           <label htmlFor="party-name" className={label}>
             Party name
           </label>
@@ -213,7 +214,7 @@ export function PartyForm({
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                refs.current.get(draft.guests[0]?.id)?.focus();
+                refs.current.get(draft.guests[0]?.id)?.focus({ preventScroll: true });
               }
             }}
             autoFocus={!party && !phone}
@@ -239,7 +240,7 @@ export function PartyForm({
           <legend className={`${label} mb-2`}>Guests</legend>
           <ul className="divide-y rounded-lg border">
             {draft.guests.map((g, i) => (
-              <li key={g.id} className="animate-rise space-y-2.5 p-3">
+              <li key={g.id} data-group className="animate-rise space-y-2.5 p-3">
                 <div className="flex items-center gap-1.5">
                   <Input
                     ref={(el) => {
@@ -261,7 +262,7 @@ export function PartyForm({
                       if (e.key !== "Enter") return;
                       e.preventDefault();
                       const next = draft.guests[i + 1];
-                      if (next) refs.current.get(next.id)?.focus();
+                      if (next) refs.current.get(next.id)?.focus({ preventScroll: true });
                       else if (g.name.trim()) addGuest(false);
                       // Enter on an empty last row: the guests are done, so save.
                       else save();

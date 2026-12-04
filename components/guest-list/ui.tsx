@@ -190,7 +190,7 @@ export function Modal({
           </h2>
           <div aria-hidden />
         </div>
-        <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div data-modal-body className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
           {subtitle && <div className="mb-5 text-sm text-muted-foreground">{subtitle}</div>}
           {children}
         </div>
@@ -241,7 +241,7 @@ export function Modal({
             <XIcon />
           </Button>
         </div>
-        <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
+        <div data-modal-body className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
         {footer && (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
@@ -268,6 +268,43 @@ export function revealSubmit(field: EventTarget, button: HTMLElement | null) {
     const room = field.getBoundingClientRect().top - c.top - 8;
     if (need > 0 && room > 0) box.scrollBy({ top: Math.min(need, room), behavior: "smooth" });
   }, 350);
+}
+
+/**
+ * Call from a form's onFocus: scrolls the dialog so the whole group around the
+ * focused field (marked `data-group`, e.g. a guest's name plus their age and
+ * plus-one controls) sits in view above the footer and keyboard, not just the
+ * field itself. Runs again once the keyboard has finished opening.
+ */
+export function revealGroup(field: EventTarget) {
+  if (!(field instanceof HTMLElement)) return;
+  const group = field.closest<HTMLElement>("[data-group]");
+  const box = field.closest<HTMLElement>("[data-modal-body]");
+  if (!group || !box) return;
+  // Layout offsets, not getBoundingClientRect: a row that was just added is still
+  // sliding in, and its transform would make it look lower than it will land.
+  const topIn = (el: HTMLElement) => {
+    let y = 0;
+    for (let n: HTMLElement | null = el; n && n !== box; n = n.offsetParent as HTMLElement | null) y += n.offsetTop;
+    return y - box.scrollTop;
+  };
+  const run = () => {
+    if (document.activeElement !== field) return;
+    const pad = 12;
+    const gTop = topIn(group);
+    const gBottom = gTop + group.offsetHeight;
+    const fTop = topIn(field);
+    if (gBottom + pad > box.clientHeight) {
+      // Bring the group's bottom into view, but never push the field itself off the top.
+      const by = Math.min(gBottom + pad - box.clientHeight, fTop - pad);
+      if (by > 0) box.scrollBy({ top: by, behavior: "smooth" });
+    } else if (gTop - pad < 0) {
+      box.scrollBy({ top: gTop - pad, behavior: "smooth" });
+    }
+  };
+  requestAnimationFrame(run);
+  // Again once the keyboard has finished opening and the visible area has shrunk.
+  setTimeout(run, 400);
 }
 
 /* ---------- Small pieces ---------- */
