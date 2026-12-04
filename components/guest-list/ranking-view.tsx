@@ -1,0 +1,202 @@
+"use client";
+
+import { ChevronRight } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { cn } from "@/lib/utils";
+
+import { type MergedEntry, cutoffFor, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList } from "@/lib/guest-list/counting";
+import type { Plan } from "@/lib/guest-list/model";
+
+import { PageHeader, SeatBadge } from "./ui";
+
+/**
+ * The ranking. "Overall" merges every list by seat share and shows a running
+ * seat total, so any row answers "how big a venue to invite everyone through here?".
+ * A venue size draws the line.
+ */
+export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen: (partyId: string) => void; highlightId: string | null }) {
+  const [view, setView] = useState<string>("overall");
+  const [lineAt, setLineAt] = useState<string>(String(plan.settings.venueSizes[1] ?? plan.settings.venueSizes[0] ?? ""));
+  const order = useMemo(() => mergedOrder(plan), [plan]);
+  const capacity = Number.parseInt(lineAt, 10);
+  const cut = Number.isFinite(capacity) && capacity > 0 ? cutoffFor(order, capacity, plan.settings.declinePercent) : null;
+  const listName = (id: string) => plan.lists.find((l) => l.id === id)?.name ?? "";
+  const multi = plan.lists.length > 1;
+  const activeView = view !== "overall" && !plan.lists.some((l) => l.id === view) ? "overall" : view;
+
+  if (order.length === 0) {
+    return (
+      <Card className="mx-auto max-w-md p-8 text-center">
+        <p className="font-semibold">Nothing ranked yet</p>
+        <p className="mt-1 text-sm text-muted-foreground">Add parties and place them on the Rank tab. They&apos;ll line up here, best first.</p>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Who makes the cut" description="Everyone ranked, best first, with a running seat total.">
+        {activeView === "overall" && (
+          <label className="flex items-center gap-2 text-sm">
+            <span className="font-medium whitespace-nowrap">Draw the line at</span>
+            <Input
+              className="w-20 text-right tabular-nums"
+              inputMode="numeric"
+              enterKeyHint="done"
+              value={lineAt}
+              placeholder="120"
+              aria-label="Venue seats"
+              onChange={(e) => setLineAt(e.target.value.replace(/\D/g, "").slice(0, 5))}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            />
+            <span className="text-muted-foreground">seats</span>
+          </label>
+        )}
+      </PageHeader>
+
+      {multi && (
+        <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
+          <Segmented
+            aria-label="Which list"
+            value={activeView}
+            onChange={setView}
+            options={[{ id: "overall", name: "Overall" }, ...plan.lists].map((l) => ({ value: l.id, label: l.name }))}
+          />
+        </div>
+      )}
+
+      {activeView === "overall" ? (
+        <>
+          {cut && (
+            <p className="text-sm text-muted-foreground">
+              {plan.settings.declinePercent > 0 &&
+                `At ${plan.settings.declinePercent}% declines you can invite ${inviteBudgetFor(capacity, plan.settings.declinePercent)} for ${capacity} seats. `}
+              <span className="font-medium text-foreground">
+                {cut.included.length} of {order.length} parties
+              </span>{" "}
+              make the cut · {cut.seatsUsed} seats{cut.seatsLeft > 0 && cut.firstOut ? `, ${cut.seatsLeft} spare` : ""}
+            </p>
+          )}
+          <Card className="overflow-hidden p-0">
+            <ol>
+            {order.map((e, i) => (
+              <Fragment key={e.party.id}>
+                {cut && cut.firstOut?.party.id === e.party.id && <CutLine label={`${capacity} seats`} />}
+                <Row
+                  entry={e}
+                  first={i === 0}
+                  out={!!cut && e.position > cut.included.length}
+                  flash={e.party.id === highlightId}
+                  listName={multi ? listName(e.party.listId) : null}
+                  onOpen={onOpen}
+                />
+              </Fragment>
+            ))}
+            {cut && !cut.firstOut && <CutLine label={`Everyone fits in ${capacity}`} />}
+            </ol>
+          </Card>
+        </>
+      ) : (
+        <ListRanking plan={plan} listId={activeView} order={order} onOpen={onOpen} />
+      )}
+    </div>
+  );
+}
+
+function CutLine({ label }: { label: string }) {
+  return (
+    <li className="flex items-center gap-3 border-t border-brand/40 bg-brand-soft px-4 py-2" aria-label={`Cutoff: ${label}`}>
+      <span className="h-px flex-1 bg-brand/50" aria-hidden />
+      <span className="text-xs font-medium text-brand tabular-nums">Cutoff · {label}</span>
+      <span className="h-px flex-1 bg-brand/50" aria-hidden />
+    </li>
+  );
+}
+
+const rowBtn =
+  "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-[background-color,opacity] duration-150 hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted sm:gap-4 sm:px-5";
+const posCls = "w-6 shrink-0 text-right text-sm font-medium text-muted-foreground tabular-nums";
+
+function Row({
+  entry,
+  first,
+  out,
+  flash,
+  listName,
+  onOpen,
+}: {
+  entry: MergedEntry;
+  first: boolean;
+  out: boolean;
+  flash: boolean;
+  listName: string | null;
+  onOpen: (id: string) => void;
+}) {
+  const { party } = entry;
+  return (
+    <li className={first ? "" : "border-t"}>
+      <button onClick={() => onOpen(party.id)} className={cn(rowBtn, out && "opacity-45", flash && "animate-flash")}>
+        <span className={posCls}>{entry.position}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{party.name}</span>
+          <span className="block truncate text-xs text-muted-foreground">{[listName, guestSummary(party.guests)].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5">
+          <SeatBadge seats={entry.headcount.seats} />
+          <span className="text-[11px] text-muted-foreground tabular-nums" title="Seats needed through here">
+            {entry.cumulative.seats} total
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** One list's own ranking, with its running seat total and each party's overall position. */
+function ListRanking({ plan, listId, order, onOpen }: { plan: Plan; listId: string; order: MergedEntry[]; onOpen: (id: string) => void }) {
+  const ranked = rankedForList(plan, listId);
+  const pos = new Map(order.map((e) => [e.party.id, e.position]));
+  if (ranked.length === 0) return <Card className="p-6 text-center text-sm text-muted-foreground">No one ranked on this list yet.</Card>;
+  const running = new Map<string, { n: number; seats: number; own: number }>();
+  ranked.reduce((acc, p, i) => {
+    const own = partyHeadcount(p, plan.settings).seats;
+    running.set(p.id, { n: i + 1, seats: acc + own, own });
+    return acc + own;
+  }, 0);
+  return (
+    <Card className="overflow-hidden p-0">
+      <ol>
+      {ranked.map((p, i) => {
+        const r = running.get(p.id)!;
+        return (
+          <li key={p.id} className={i === 0 ? "" : "border-t"}>
+            <button onClick={() => onOpen(p.id)} className={rowBtn}>
+              <span className={posCls}>{r.n}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{p.name}</span>
+                <span className="block text-xs text-muted-foreground">#{pos.get(p.id)} overall</span>
+              </span>
+              <span className="flex shrink-0 flex-col items-end gap-0.5">
+                <SeatBadge seats={r.own} />
+                <span className="text-[11px] text-muted-foreground tabular-nums">{r.seats} on list</span>
+              </span>
+              <ChevronRight className="hidden size-4 text-muted-foreground sm:block" />
+            </button>
+          </li>
+        );
+      })}
+      </ol>
+    </Card>
+  );
+}
+
+/** "Joe, Jane, Josephine +1": first names, with plus-ones counted rather than named. */
+function guestSummary(guests: { name: string; plusOne: boolean }[]): string {
+  const names = guests.filter((g) => !g.plusOne).map((g) => g.name.split(/\s+/)[0]);
+  const plus = guests.length - names.length;
+  return [names.join(", "), plus ? `+${plus}` : ""].filter(Boolean).join(" ");
+}

@@ -1,0 +1,205 @@
+"use client";
+
+import { Check, ChevronLeft, ChevronRight, Equal, Undo2 } from "lucide-react";
+import { useState } from "react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { partyHeadcount } from "@/lib/guest-list/counting";
+import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
+import { type Answer, type Placement, START_HINTS, type StartHint, opponentId, questionsLeft } from "@/lib/guest-list/placement";
+import { cn } from "@/lib/utils";
+
+import { Modal, SeatBadge, haptic } from "./ui";
+
+/**
+ * Optional head start before comparisons. It only picks who the party is
+ * compared with first; the search still covers the whole list.
+ */
+export function HintPicker({
+  party,
+  rankedCount,
+  onPick,
+  onClose,
+}: {
+  party: Party;
+  rankedCount: number;
+  onPick: (hint: StartHint) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      title={`Where might ${party.name} land?`}
+      subtitle={`A rough guess picks the first comparison. Your answers decide the final spot among ${rankedCount} parties.`}
+      onClose={onClose}
+    >
+      <div className="divide-y overflow-hidden rounded-lg border">
+        {START_HINTS.map((h) => (
+          <button
+            key={h.value}
+            onClick={() => {
+              haptic();
+              onPick(h.value);
+            }}
+            className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted"
+          >
+            <HintGlyph fraction={h.fraction} />
+            <span className="flex-1">{h.label}</span>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/** A mini list with a marker showing where the hint starts. */
+function HintGlyph({ fraction }: { fraction: number | null }) {
+  const at = fraction === null ? -1 : Math.round(fraction * 4);
+  return (
+    <span className="flex w-5 shrink-0 flex-col gap-[3px]" aria-hidden>
+      {[0, 1, 2, 3, 4].map((r) => (
+        <span key={r} className={cn("h-[2px] rounded-full", r === at ? "bg-brand" : "bg-border")} />
+      ))}
+    </span>
+  );
+}
+
+function PartyCard({
+  party,
+  plan,
+  state,
+  onChoose,
+}: {
+  party: Party;
+  plan: Plan;
+  state: "idle" | "picked" | "other";
+  onChoose: () => void;
+}) {
+  const h = partyHeadcount(party, plan.settings);
+  const list = plan.lists.length > 1 ? plan.lists.find((l) => l.id === party.listId)?.name : null;
+  return (
+    <button
+      onClick={onChoose}
+      aria-label={`Prefer: ${party.name}`}
+      disabled={state !== "idle"}
+      className={cn(
+        "group relative flex h-full w-full flex-col gap-4 rounded-xl border bg-card p-5 text-left shadow-xs outline-none transition-[transform,border-color,box-shadow,opacity] duration-200 hover:border-foreground/20 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.99] sm:min-h-56 sm:p-6",
+        state === "picked" && "border-foreground ring-1 ring-foreground",
+        state === "other" && "scale-[0.98] opacity-40",
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          {list && <p className="text-xs font-medium text-muted-foreground">{list}</p>}
+          <p className="text-xl leading-tight font-semibold tracking-tight text-balance sm:text-2xl">{party.name}</p>
+        </div>
+        <SeatBadge seats={h.seats} />
+      </div>
+      <ul className="space-y-1 text-sm">
+        {party.guests.map((g) => (
+          <li key={g.id} className="flex flex-wrap items-center gap-x-2">
+            <span className={g.plusOne ? "text-muted-foreground" : ""}>{g.name}</span>
+            {g.age !== "adult" && (
+              <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-normal text-muted-foreground">
+                {AGE_CLASSES.find((a) => a.value === g.age)?.label}
+              </Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+      {party.note && <p className="text-sm text-muted-foreground">{party.note}</p>}
+      <span
+        className={cn(
+          "mt-auto inline-flex h-8 items-center gap-1.5 self-start rounded-md border px-3 text-sm font-medium transition-colors",
+          state === "picked" ? "border-primary bg-primary text-primary-foreground" : "bg-background group-hover:bg-accent",
+        )}
+      >
+        {state === "picked" && <Check className="size-4" />}
+        {state === "picked" ? "Chosen" : "Choose"}
+      </span>
+    </button>
+  );
+}
+
+/** One head-to-head question in a placement. */
+export function CompareView({
+  plan,
+  placement,
+  onAnswer,
+  onUndo,
+  onSkip,
+}: {
+  plan: Plan;
+  placement: Placement;
+  onAnswer: (a: Answer) => void;
+  onUndo: () => void;
+  onSkip: () => void;
+}) {
+  const [picked, setPicked] = useState<Answer | null>(null);
+  const byId = new Map(plan.parties.map((p) => [p.id, p]));
+  const subject = byId.get(placement.partyId);
+  const otherId = opponentId(placement);
+  const other = otherId ? byId.get(otherId) : null;
+  if (!subject || !other) return null;
+  const left = questionsLeft(placement);
+  const asked = placement.history.length;
+  const total = asked + left;
+
+  // Show the choice land for a beat before the next pair comes in.
+  const choose = (a: Answer) => {
+    if (picked) return;
+    haptic(10);
+    setPicked(a);
+    setTimeout(() => {
+      setPicked(null);
+      onAnswer(a);
+    }, 240);
+  };
+
+  const stateFor = (a: "new" | "existing") => (picked === null ? "idle" : picked === a ? "picked" : picked === "tie" ? "idle" : "other");
+
+  return (
+    <section aria-labelledby="compare-q" className="mx-auto max-w-3xl">
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" onClick={onSkip}>
+          <ChevronLeft /> Later
+        </Button>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          <span>
+            Question {asked + 1} of {total}
+          </span>
+          <span className="flex gap-1" aria-hidden>
+            {Array.from({ length: total }, (_, i) => (
+              <span key={i} className={cn("h-1 w-4 rounded-full transition-colors duration-300", i <= asked ? "bg-foreground" : "bg-border")} />
+            ))}
+          </span>
+        </div>
+      </div>
+
+      <div className="mb-6 space-y-1 text-center sm:mb-8">
+        <p className="text-sm text-muted-foreground">Placing {subject.name}</p>
+        <h1 id="compare-q" className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+          If only one could come, who?
+        </h1>
+      </div>
+
+      <div key={otherId} className="relative grid animate-in items-stretch gap-3 sm:grid-cols-2 sm:gap-4">
+        <PartyCard party={subject} plan={plan} state={stateFor("new")} onChoose={() => choose("new")} />
+        <div aria-hidden className="pointer-events-none relative z-10 -my-5 flex justify-center sm:absolute sm:inset-0 sm:my-0 sm:items-center">
+          <span className="grid size-8 place-items-center rounded-full border bg-background text-xs font-medium text-muted-foreground shadow-xs">or</span>
+        </div>
+        <PartyCard party={other} plan={plan} state={stateFor("existing")} onChoose={() => choose("existing")} />
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+        <Button variant="outline" onClick={() => choose("tie")} disabled={picked !== null}>
+          <Equal /> Too close to call
+        </Button>
+        <Button variant="ghost" onClick={onUndo} disabled={asked === 0 || picked !== null}>
+          <Undo2 /> Undo
+        </Button>
+      </div>
+    </section>
+  );
+}

@@ -1,8 +1,10 @@
 # WeddingPlanner
 
 A [Next.js](https://nextjs.org) site statically exported to GitHub Pages at
-**https://brendon-ng.github.io/WeddingPlanner/**, holding a set of small
-wedding-planning tools.
+**https://brendon-ng.github.io/WeddingPlanner/**, home of **The Cutoff**,
+a wedding guest list ranker. Rank parties with quick head-to-head questions, then
+see how many seats you need for any cutoff and where the cutoff falls for any
+venue size. Data is saved in the browser for now, with JSON export and import.
 
 ## Local development
 
@@ -40,6 +42,19 @@ pull request. It is previews only: `vercel.json` turns off deploys of `main`,
 so production stays on GitHub Pages. On Vercel the site builds at `/` instead
 of `/WeddingPlanner` (see `next.config.ts`).
 
-## Adding a tool
+## How the ranker works
 
-Add an entry to `lib/sub-apps.ts` and create `app/<slug>/page.tsx`.
+- **Parties** are the unit of ranking: everyone invited together, by name, plus
+  any plus-ones, each with an age class (adult, teen, child, infant).
+- **Placing a party:** answer "if only one could come, who?" against the
+  middle of the list, halving the range each time (binary insertion). About
+  log₂(n) questions per party. One continuous list, no tiers. An optional
+  "roughly where?" pick (top, middle, bottom) only chooses the first
+  comparison; it never limits where the party can end up.
+- **Lists:** one combined list, or several (each partner, family and friends,
+  parents' allotments) with seat shares. The overall order gives each next seat
+  to the list furthest below its share.
+- **Venue views:** seats needed through any party, and where the line falls for
+  each venue size. Kids, infants, plus-ones and expected declines are settings.
+
+Code: `lib/guest-list/` (logic) and `components/guest-list/` (UI).

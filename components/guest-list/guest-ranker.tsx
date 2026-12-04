@@ -1,0 +1,424 @@
+"use client";
+
+import { ArrowDownUp, CheckCircle2, ChevronRight, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
+
+import { addParty, deleteParty, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
+import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
+import { type Party, type Plan } from "@/lib/guest-list/model";
+import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, startPlacement, undo } from "@/lib/guest-list/placement";
+import { samplePlan } from "@/lib/guest-list/sample";
+
+import { CompareView, HintPicker } from "./compare";
+import { PartyForm } from "./party-form";
+import { PartySheet } from "./party-sheet";
+import { PlanProvider, usePlanStore } from "./plan-store";
+import { RankingView } from "./ranking-view";
+import { SetupView } from "./setup-view";
+import { PageHeader, SeatBadge, haptic } from "./ui";
+import { VenueView } from "./venue-view";
+
+type Tab = "rank" | "list" | "venue" | "setup";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "rank", label: "Rank" },
+  { id: "list", label: "List" },
+  { id: "venue", label: "Venue" },
+  { id: "setup", label: "Setup" },
+];
+
+export function GuestRanker() {
+  return (
+    <PlanProvider>
+      <RankerApp />
+    </PlanProvider>
+  );
+}
+
+/** Commits a finished placement into the live ranking, anchored on its neighbour in case the list changed meanwhile. */
+function commitPlacement(plan: Plan, pl: Placement): Plan {
+  const party = plan.parties.find((p) => p.id === pl.partyId);
+  if (!party) return plan;
+  const current = (plan.ranks[party.listId] ?? []).filter((id) => id !== pl.partyId);
+  const anchor = pl.ranked[insertionIndex(pl)];
+  let index = anchor ? current.indexOf(anchor) : current.length;
+  if (index < 0) index = current.length;
+  return placeParty(plan, pl.partyId, index);
+}
+
+function RankerApp() {
+  const { plan, update, replace } = usePlanStore();
+  const [tab, setTabState] = useState<Tab>("rank");
+  const [form, setForm] = useState<{ party: Party | null } | null>(null);
+  const [hintFor, setHintFor] = useState<string | null>(null);
+  const [placement, setPlacement] = useState<Placement | null>(null);
+  const [sheet, setSheet] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: string; key: number } | null>(null);
+
+  const order = useMemo(() => (plan ? mergedOrder(plan) : []), [plan]);
+
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    window.scrollTo({ top: 0 });
+  };
+
+  // The "placed" confirmation fades away on its own.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const finish = useCallback(
+    (pl: Placement) => {
+      update((p) => commitPlacement(p, pl));
+      setPlacement(null);
+      setToast({ id: pl.partyId, key: Date.now() });
+      haptic(14);
+    },
+    [update],
+  );
+
+  const begin = useCallback(
+    (party: Party, hint: StartHint) => {
+      if (!plan) return;
+      const pl = startPlacement(party.id, plan.ranks[party.listId] ?? [], hint);
+      setHintFor(null);
+      setSheet(null);
+      setTabState("rank");
+      window.scrollTo({ top: 0 });
+      if (isDone(pl)) finish(pl);
+      else {
+        setToast(null);
+        setPlacement(pl);
+      }
+    },
+    [plan, finish],
+  );
+
+  const onAnswer = (a: Answer) => {
+    if (!placement) return;
+    const next = answer(placement, a);
+    if (isDone(next)) finish(next);
+    else setPlacement(next);
+  };
+
+  if (!plan) {
+    return (
+      <div className="grid min-h-dvh place-items-center">
+        <span className="size-6 animate-spin rounded-full border-2 border-muted border-t-foreground" aria-label="Loading" />
+      </div>
+    );
+  }
+
+  const unranked = unrankedParties(plan);
+  const byId = new Map(plan.parties.map((p) => [p.id, p]));
+  const sheetParty = sheet ? byId.get(sheet) : undefined;
+  const hintParty = hintFor ? byId.get(hintFor) : undefined;
+  const rankedOthers = (party: Party) => (plan.ranks[party.listId] ?? []).filter((id) => id !== party.id).length;
+  /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
+  const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
+  const toastEntry = toast ? order.find((e) => e.party.id === toast.id) : undefined;
+  const totalSeats = order[order.length - 1]?.cumulative.seats ?? 0;
+  const comparing = tab === "rank" && placement !== null;
+
+  return (
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-30 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-lg supports-[backdrop-filter]:bg-background/70">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 px-4 sm:flex-nowrap sm:px-6">
+          <button
+            onClick={() => setTab("rank")}
+            className="-ml-1 flex h-12 items-center gap-2 rounded-md px-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-14"
+            aria-label="The Cutoff, home"
+          >
+            <Logo />
+            <span className="text-[15px] font-semibold tracking-tight">The Cutoff</span>
+          </button>
+          <nav aria-label="Sections" className="order-last -mx-4 w-[calc(100%+2rem)] sm:order-none sm:mx-0 sm:w-auto">
+            <ul className="grid grid-cols-4 sm:flex sm:gap-1">
+              {TABS.map((t) => (
+                <li key={t.id}>
+                  <button
+                    onClick={() => {
+                      haptic(5);
+                      setTab(t.id);
+                    }}
+                    aria-current={tab === t.id ? "page" : undefined}
+                    className={cn(
+                      "relative flex h-10 w-full items-center justify-center px-3 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground sm:h-14",
+                      "after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground after:opacity-0 after:transition-opacity",
+                      tab === t.id && "text-foreground after:opacity-100",
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="ml-auto flex items-center">
+            {plan.parties.length > 0 && !comparing && (
+              <Button size="sm" onClick={() => setForm({ party: null })} aria-label="Add a party">
+                <Plus /> <span className="hidden sm:inline">Add party</span>
+                <span className="sm:hidden">Add</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 pt-6 pb-24 sm:px-6 sm:pt-10">
+        <div key={comparing ? "compare" : tab} className="animate-in">
+          {tab === "rank" &&
+            (placement ? (
+              <CompareView
+                plan={plan}
+                placement={placement}
+                onAnswer={onAnswer}
+                onUndo={() => setPlacement(undo(placement))}
+                onSkip={() => setPlacement(null)}
+              />
+            ) : plan.parties.length === 0 ? (
+              <Welcome onAdd={() => setForm({ party: null })} onSample={() => replace(samplePlan())} />
+            ) : (
+              <RankHome
+                plan={plan}
+                rankedCount={order.length}
+                totalSeats={totalSeats}
+                unranked={unranked}
+                onPlace={place}
+                onOpen={setSheet}
+                onTab={setTab}
+              />
+            ))}
+          {tab === "list" && <RankingView plan={plan} onOpen={setSheet} highlightId={toast?.id ?? null} />}
+          {tab === "venue" && <VenueView plan={plan} onOpen={setSheet} onSettings={(patch) => update((p) => updateSettings(p, patch))} />}
+          {tab === "setup" && <SetupView plan={plan} />}
+        </div>
+      </main>
+
+      {toast && toastEntry && !placement && !form && !sheetParty && !hintParty && (
+        <div
+          key={toast.key}
+          role="status"
+          className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 animate-in sm:right-6 sm:bottom-6 sm:left-auto sm:w-[380px]"
+        >
+          <div className="flex items-center gap-3 rounded-lg border bg-popover py-2.5 pr-2.5 pl-3.5 text-sm shadow-lg">
+            <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
+            <p className="min-w-0 flex-1 leading-snug">
+              <span className="font-medium">{toastEntry.party.name}</span> placed #{toastEntry.position}
+              <span className="block text-xs text-muted-foreground">{toastEntry.cumulative.seats} seats through here</span>
+            </p>
+            {unranked.length > 0 ? (
+              <Button size="sm" onClick={() => place(unranked[0])}>
+                Next
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setTab("list")}>
+                View list
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {form && (
+        <PartyForm
+          plan={plan}
+          party={form.party}
+          defaultListId={plan.lists[0].id}
+          onClose={() => setForm(null)}
+          onSave={(party) => {
+            if (form.party) {
+              update((p) => updateParty(p, party.id, party));
+              setForm(null);
+            } else {
+              update((p) => addParty(p, party));
+              setForm(null);
+              place(party);
+            }
+          }}
+        />
+      )}
+      {hintParty && (
+        <HintPicker party={hintParty} rankedCount={rankedOthers(hintParty)} onPick={(hint) => begin(hintParty, hint)} onClose={() => setHintFor(null)} />
+      )}
+      {sheetParty && (
+        <PartySheet
+          plan={plan}
+          party={sheetParty}
+          entry={order.find((e) => e.party.id === sheetParty.id)}
+          onClose={() => setSheet(null)}
+          onEdit={() => {
+            setSheet(null);
+            setForm({ party: sheetParty });
+          }}
+          onRerank={() => {
+            setSheet(null);
+            place(sheetParty);
+          }}
+          onNudge={(d) => update((p) => nudgeParty(p, sheetParty.id, d))}
+          onDelete={() => {
+            update((p) => deleteParty(p, sheetParty.id));
+            setSheet(null);
+            if (placement?.partyId === sheetParty.id) setPlacement(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Two interlocking rings. */
+function Logo() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
+      <circle cx="9" cy="12" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.75" />
+      <circle cx="15" cy="12" r="5.75" fill="none" stroke="var(--color-brand)" strokeWidth="1.75" />
+    </svg>
+  );
+}
+
+function Welcome({ onAdd, onSample }: { onAdd: () => void; onSample: () => void }) {
+  const steps = [
+    { t: "Add your parties", d: "Everyone invited together, by name, plus-ones included." },
+    { t: "Answer this or that", d: "If only one could come, who? A few taps places each party." },
+    { t: "Find your line", d: "See who makes the cut for any venue, and the venue any cut needs." },
+  ];
+  return (
+    <div className="mx-auto max-w-3xl py-6 text-center sm:py-12">
+      <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-5xl">Who makes the cut?</h1>
+      <p className="mx-auto mt-3 max-w-md text-base text-balance text-muted-foreground">
+        Rank everyone you might invite, one quick question at a time, then see exactly where the line falls.
+      </p>
+      <div className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
+        <Button size="lg" onClick={onAdd}>
+          <Plus /> Add your first party
+        </Button>
+        <Button size="lg" variant="outline" onClick={onSample}>
+          Try a sample list
+        </Button>
+      </div>
+      <ol className="mt-12 grid gap-3 text-left sm:grid-cols-3">
+        {steps.map((s, i) => (
+          <Card key={s.t} className="p-5">
+            <span className="grid size-6 place-items-center rounded-full border text-xs font-medium tabular-nums text-muted-foreground">{i + 1}</span>
+            <p className="mt-4 text-sm font-medium">{s.t}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{s.d}</p>
+          </Card>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function RankHome({
+  plan,
+  rankedCount,
+  totalSeats,
+  unranked,
+  onPlace,
+  onOpen,
+  onTab,
+}: {
+  plan: Plan;
+  rankedCount: number;
+  totalSeats: number;
+  unranked: Party[];
+  onPlace: (p: Party) => void;
+  onOpen: (id: string) => void;
+  onTab: (t: Tab) => void;
+}) {
+  const next = unranked[0];
+  const progress = plan.parties.length ? rankedCount / plan.parties.length : 0;
+  return (
+    <div className="space-y-6">
+      <PageHeader title={plan.title} description="Place each party with a few this-or-that questions." />
+
+      <Card className="overflow-hidden">
+        <div className="grid grid-cols-3 divide-x">
+          <Stat label="Ranked" value={`${rankedCount}`} sub={`of ${plan.parties.length}`} />
+          <Stat label="Seats" value={`${totalSeats}`} sub="ranked so far" />
+          <Stat label="To place" value={`${unranked.length}`} sub={unranked.length === 1 ? "party" : "parties"} />
+        </div>
+        <div className="h-1 bg-muted">
+          <div className="h-full bg-foreground transition-[width] duration-700 ease-out" style={{ width: `${progress * 100}%` }} />
+        </div>
+      </Card>
+
+      {next ? (
+        <>
+          <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+            <span className="hidden size-10 shrink-0 place-items-center rounded-lg border bg-muted/50 sm:grid">
+              <ArrowDownUp className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-muted-foreground">Up next</p>
+              <p className="truncate text-lg font-semibold">{next.name}</p>
+              <p className="truncate text-sm text-muted-foreground">{guestNames(next)}</p>
+            </div>
+            <Button onClick={() => onPlace(next)} className="sm:w-auto">
+              Start ranking <ChevronRight />
+            </Button>
+          </Card>
+
+          {unranked.length > 1 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium">Waiting to be placed</h2>
+              <Card className="divide-y overflow-hidden">
+                {unranked.slice(1).map((p) => (
+                  <div key={p.id} className="flex items-center gap-2 pr-3">
+                    <button
+                      className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted"
+                      onClick={() => onOpen(p.id)}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{p.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{guestNames(p)}</span>
+                      </span>
+                      <SeatBadge seats={partyHeadcount(p, plan.settings).seats} />
+                    </button>
+                    <Button variant="outline" size="sm" onClick={() => onPlace(p)}>
+                      Place
+                    </Button>
+                  </div>
+                ))}
+              </Card>
+            </section>
+          )}
+        </>
+      ) : (
+        <Card className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold">Everyone is placed</p>
+            <p className="mt-1 text-sm text-muted-foreground">Add more parties, re-rank anyone from the list, or see where the line falls.</p>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => onTab("list")}>
+              See the list
+            </Button>
+            <Button onClick={() => onTab("venue")}>Venue sizes</Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function guestNames(p: Party) {
+  return p.guests.map((g) => g.name).join(", ");
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="min-w-0 px-4 py-4 sm:px-5">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
+      <p className="truncate text-xs text-muted-foreground">{sub}</p>
+    </div>
+  );
+}

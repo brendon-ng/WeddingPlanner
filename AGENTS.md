@@ -6,8 +6,17 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # Wedding Planner
 
-A shell for several small wedding-planning tools ("sub apps"), one per route
-under `app/<slug>/`. The home page lists them from `lib/sub-apps.ts`.
+One app for now: **The Cutoff**, a guest list ranker. Couples add *parties*
+(named guests and plus-ones, with age classes), place each one by answering
+"if only one could come, who?" (binary insertion into one continuous list), and
+see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
+
+- `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`
+  (plan updates), `placement.ts` (pairwise binary insertion), `counting.ts`
+  (seat counts, merged order across lists by share, venue cutoffs).
+- `components/guest-list/` is the UI. `plan-store.tsx` is the only place that
+  knows where data lives (browser localStorage today; a synced backend such as
+  Firebase slots in there later).
 
 Static Next.js deployed to GitHub Pages. Pushing to `main` runs
 `.github/workflows/deploy.yml`, which lints, typechecks, builds, checks asset
@@ -25,8 +34,8 @@ Live at `https://brendon-ng.github.io/WeddingPlanner/`.
   `next/link` adds the prefix itself. Raw URLs (`<img src>`, `fetch()`, `<a href>`,
   CSS `url()`) must go through `withBasePath()` from `@/lib/base-path`. CI fails
   the build if a root-relative URL skips the prefix.
-- **Adding a sub app:** add an entry to `lib/sub-apps.ts` and create
-  `app/<slug>/page.tsx`. Shared UI goes in `components/`.
+- **Adding another app later:** give it its own route under `app/<slug>/`.
+  Shared UI goes in `components/`.
 - **Styling** is Tailwind v4 (`app/globals.css`), no config file.
 - **Desktop and mobile.** Every page must look good and work well on both.
   Build mobile-first and add `sm:`/`md:` breakpoints for wider screens. Tap
