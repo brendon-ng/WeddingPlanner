@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownUp, CheckCircle2, ChevronRight, Plus } from "lucide-react";
+import { ArrowDownUp, CheckCircle2, ChevronRight, Plus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,7 @@ function RankerApp() {
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean } | null>(null);
-  const nav = useIndicator<HTMLUListElement>(tab);
+  const nav = useIndicator<HTMLUListElement>(`${tab}:${plan ? "ready" : "loading"}`);
 
   const order = useMemo(() => (plan ? mergedOrder(plan) : []), [plan]);
 
@@ -205,6 +205,7 @@ function RankerApp() {
                 rankedCount={order.length}
                 totalSeats={totalSeats}
                 unranked={unranked}
+                onAdd={() => setForm({ party: null })}
                 onPlace={place}
                 onOpen={setSheet}
                 onTab={setTab}
@@ -339,6 +340,7 @@ function RankHome({
   rankedCount,
   totalSeats,
   unranked,
+  onAdd,
   onPlace,
   onOpen,
   onTab,
@@ -347,6 +349,7 @@ function RankHome({
   rankedCount: number;
   totalSeats: number;
   unranked: Party[];
+  onAdd: () => void;
   onPlace: (p: Party) => void;
   onOpen: (id: string) => void;
   onTab: (t: Tab) => void;
@@ -356,7 +359,11 @@ function RankHome({
   const progress = plan.parties.length ? rankedCount / plan.parties.length : 0;
   return (
     <div className="space-y-6">
-      <PageHeader title={plan.title} description="Place each party with a few this-or-that questions." />
+      <PageHeader title={plan.title} description="Place each party with a few this-or-that questions.">
+        <Button variant="outline" onClick={onAdd} className="w-full sm:w-auto">
+          <UserPlus /> Add guests
+        </Button>
+      </PageHeader>
 
       <Card className="overflow-hidden">
         <div className="grid grid-cols-3 divide-x">
