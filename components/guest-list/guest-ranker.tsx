@@ -59,11 +59,12 @@ function RankerApp() {
   const { plan, update, replace } = usePlanStore();
   const [tab, setTabState] = useState<Tab>("rank");
   const [tabDir, setTabDir] = useState<1 | -1>(1);
-  const [form, setForm] = useState<{ party: Party | null } | null>(null);
+  const [form, setForm] = useState<{ party: Party | null; added: string[] } | null>(null);
   const [hintFor, setHintFor] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean; imported?: number } | null>(null);
+  // A "placed" confirmation (id), or a count of parties that just arrived unranked (batch).
+  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean; batch?: { count: number; how: "imported" | "added" } } | null>(null);
   const [importing, setImporting] = useState(false);
   const nav = useIndicator<HTMLUListElement>(`${tab}:${plan ? "ready" : "loading"}`);
 
@@ -136,7 +137,7 @@ function RankerApp() {
   const rankedOthers = (party: Party) => (plan.ranks[party.listId] ?? []).filter((id) => id !== party.id).length;
   /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
   const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
-  const toastEntry = toast && !toast.imported ? order.find((e) => e.party.id === toast.id) : undefined;
+  const toastEntry = toast && !toast.batch ? order.find((e) => e.party.id === toast.id) : undefined;
   const totalSeats = order[order.length - 1]?.cumulative.seats ?? 0;
   const comparing = tab === "rank" && placement !== null;
 
@@ -183,7 +184,7 @@ function RankerApp() {
           <div className="ml-auto flex items-center gap-2">
             <AccountButton onOpen={() => setTab("setup")} />
             {plan.parties.length > 0 && !comparing && (
-              <Button size="sm" onClick={() => setForm({ party: null })} aria-label="Add a party">
+              <Button size="sm" onClick={() => setForm({ party: null, added: [] })} aria-label="Add a party">
                 <Plus /> <span className="hidden sm:inline">Add party</span>
                 <span className="sm:hidden">Add</span>
               </Button>
@@ -204,14 +205,14 @@ function RankerApp() {
                 onSkip={() => setPlacement(null)}
               />
             ) : plan.parties.length === 0 ? (
-              <Welcome onAdd={() => setForm({ party: null })} onImport={() => setImporting(true)} onSample={() => replace(samplePlan())} />
+              <Welcome onAdd={() => setForm({ party: null, added: [] })} onImport={() => setImporting(true)} onSample={() => replace(samplePlan())} />
             ) : (
               <RankHome
                 plan={plan}
                 rankedCount={order.length}
                 totalSeats={totalSeats}
                 unranked={unranked}
-                onAdd={() => setForm({ party: null })}
+                onAdd={() => setForm({ party: null, added: [] })}
                 onImport={() => setImporting(true)}
                 onPlace={place}
                 onOpen={setSheet}
@@ -224,7 +225,7 @@ function RankerApp() {
         </div>
       </main>
 
-      {toast && (toastEntry || toast.imported) && !placement && !form && !sheetParty && !hintParty && !importing && (
+      {toast && (toastEntry || toast.batch) && !placement && !form && !sheetParty && !hintParty && !importing && (
         <div
           key={toast.key}
           role="status"
@@ -243,7 +244,7 @@ function RankerApp() {
             ) : (
               <p className="min-w-0 flex-1 leading-snug">
                 <span className="font-medium">
-                  Imported {toast.imported} {toast.imported === 1 ? "party" : "parties"}
+                  {toast.batch?.how === "imported" ? "Imported" : "Added"} {toast.batch?.count} {toast.batch?.count === 1 ? "party" : "parties"}
                 </span>
                 <span className="block text-xs text-muted-foreground">Unranked, waiting to be placed</span>
               </p>
@@ -266,11 +267,23 @@ function RankerApp() {
           plan={plan}
           party={form.party}
           defaultListId={plan.lists[0].id}
-          onClose={() => setForm(null)}
-          onSave={(party) => {
+          added={form.added}
+          onClose={() => {
+            const count = form.added.length;
+            setForm(null);
+            if (count > 0) {
+              setTabState("rank");
+              setToast({ id: "", key: Date.now(), batch: { count, how: "added" } });
+            }
+          }}
+          onSave={(party, another) => {
             if (form.party) {
               update((p) => updateParty(p, party.id, party));
               setForm(null);
+            } else if (another) {
+              // Batch entry: keep the form open; the party waits unranked.
+              update((p) => addParty(p, party));
+              setForm({ party: null, added: [...form.added, party.name] });
             } else {
               update((p) => addParty(p, party));
               setForm(null);
@@ -288,7 +301,7 @@ function RankerApp() {
             setImporting(false);
             setTabState("rank");
             window.scrollTo({ top: 0 });
-            setToast({ id: "", key: Date.now(), imported: added });
+            setToast({ id: "", key: Date.now(), batch: { count: added, how: "imported" } });
           }}
         />
       )}
@@ -303,7 +316,7 @@ function RankerApp() {
           onClose={() => setSheet(null)}
           onEdit={() => {
             setSheet(null);
-            setForm({ party: sheetParty });
+            setForm({ party: sheetParty, added: [] });
           }}
           onRerank={() => {
             setSheet(null);

@@ -103,9 +103,10 @@ function lockScroll(): () => void {
 /**
  * Bottom sheet on phones, centred dialog on wider screens.
  * - Slides in and out; closes on Escape, backdrop tap or the close button.
- * - With `action` (forms): on phones it becomes a full-screen page with Cancel
- *   and the action in a top bar, sized to the area above the on-screen keyboard,
- *   so nothing important ever sits under the keyboard and only the form scrolls.
+ * - With `form`: on phones it becomes a full-screen page with Cancel in a top
+ *   bar and the footer pinned along the bottom, sized to the area above the
+ *   on-screen keyboard, so the primary button never sits under the keyboard
+ *   and only the form scrolls.
  * - The page behind never scrolls while it is open.
  */
 export function Modal({
@@ -114,18 +115,18 @@ export function Modal({
   onClose,
   children,
   footer,
-  action,
   form,
+  closeLabel = "Cancel",
 }: {
   title: string;
   subtitle?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  /** Primary button for a form. On phones it moves to the top bar. */
-  action?: React.ReactNode;
-  /** A form with its own submit button in the body: on phones, a full-screen page that stays above the keyboard. */
+  /** A form: on phones, a full-screen page that stays above the keyboard, footer pinned at the bottom. */
   form?: boolean;
+  /** Label of the phone form page's top-left button. */
+  closeLabel?: string;
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -158,7 +159,7 @@ export function Modal({
   }, [close]);
 
   // Phone form: a full-screen page pinned to the visible area.
-  if (phone && (action || form)) {
+  if (phone && form) {
     return (
       <div
         ref={panel}
@@ -172,21 +173,21 @@ export function Modal({
         <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)]">
           <div className="flex h-12 items-center">
             <Button variant="ghost" size="sm" onClick={close}>
-              Cancel
+              {closeLabel}
             </Button>
           </div>
           <h2 id={titleId} className="truncate text-center text-base font-semibold">
             {title}
           </h2>
-          <div className="flex h-12 items-center justify-end pr-1">{action}</div>
+          <div aria-hidden />
         </div>
         <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
           {subtitle && <div className="mb-5 text-sm text-muted-foreground">{subtitle}</div>}
           {children}
         </div>
         {/* A `form` page keeps its footer buttons in a bar along the bottom, above the keyboard. */}
-        {form && !action && footer && (
-          <div className="flex shrink-0 justify-end gap-2 border-t bg-background px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</div>
+        {footer && (
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-background px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</div>
         )}
       </div>
     );
@@ -224,13 +225,12 @@ export function Modal({
           </Button>
         </div>
         <div data-modal-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
-        {(footer || action) && (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
+        {footer && (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
-            {action}
           </div>
         )}
-        {!footer && !action && <div className="shrink-0 pb-[env(safe-area-inset-bottom)]" />}
+        {!footer && <div className="shrink-0 pb-[env(safe-area-inset-bottom)]" />}
       </div>
     </div>
   );

@@ -1,15 +1,16 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, newId } from "@/lib/guest-list/model";
 
-import { Modal, useIsPhone } from "./ui";
+import { Modal, haptic, useIsPhone } from "./ui";
 
 const label = "text-sm font-medium";
 const help = "text-xs text-muted-foreground";
@@ -20,30 +21,62 @@ function blankGuest(): Guest {
   return { id: newId(), name: "", age: "adult", plusOne: false };
 }
 
-/** Add or edit a party: its name, list, and each guest by name with age and plus-one flag. */
+function blankDraft(listId: string): Draft {
+  return { name: "", listId, guests: [blankGuest()], note: "" };
+}
+
+/** Remembers the "Add another" switch between visits, so batch entry is one flip, once. */
+const ANOTHER_KEY = "cutoff:add-another";
+function readAnother(): boolean {
+  try {
+    return localStorage.getItem(ANOTHER_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Stops a tap from taking focus, so the field being typed in (and the phone keyboard) stays put. */
+const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
+/**
+ * Add or edit a party: its name, list, and each guest by name with age and plus-one flag.
+ * With "Add another" on, saving keeps the form open and empties it for the next party;
+ * those parties wait unranked until the person places them.
+ */
 export function PartyForm({
   plan,
   party,
   defaultListId,
+  added = [],
   onSave,
   onClose,
 }: {
   plan: Plan;
   party: Party | null;
   defaultListId: string;
-  onSave: (party: Party) => void;
+  /** Names of parties already added in this sitting, newest last. */
+  added?: string[];
+  onSave: (party: Party, another: boolean) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
-    party
-      ? { name: party.name, listId: party.listId, guests: party.guests, note: party.note ?? "" }
-      : { name: "", listId: defaultListId, guests: [blankGuest()], note: "" },
+    party ? { name: party.name, listId: party.listId, guests: party.guests, note: party.note ?? "" } : blankDraft(defaultListId),
   );
   const [error, setError] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [another, setAnotherState] = useState(() => !party && readAnother());
   const refs = useRef(new Map<string, HTMLInputElement>());
+  const nameRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   // On phones, don't pop the keyboard while the page is still sliding in; let the person tap a field.
   const phone = useIsPhone();
+
+  const setAnother = (v: boolean) => {
+    setAnotherState(v);
+    try {
+      localStorage.setItem(ANOTHER_KEY, v ? "1" : "0");
+    } catch {}
+  };
 
   // Focus a guest field that was just added.
   useEffect(() => {
@@ -72,7 +105,7 @@ export function PartyForm({
 
   const save = () => {
     if (cleaned.length === 0) {
-      setError("Add at least one guest by name.");
+      setError(added.length > 0 ? "Add a guest by name, or tap Done to finish." : "Add at least one guest by name.");
       const first = draft.guests[0];
       if (first) refs.current.get(first.id)?.focus();
       return;
@@ -80,36 +113,88 @@ export function PartyForm({
     const name =
       draft.name.trim() ||
       (cleaned.length === 1 ? cleaned[0].name : cleaned.filter((g) => !g.plusOne).map((g) => g.name.split(/\s+/)[0]).join(" & "));
-    onSave({
-      id: party?.id ?? newId(),
-      name,
-      listId: draft.listId,
-      guests: cleaned,
-      ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
-    });
+    const batch = another && !party;
+    onSave(
+      {
+        id: party?.id ?? newId(),
+        name,
+        listId: draft.listId,
+        guests: cleaned,
+        ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+      },
+      batch,
+    );
+    if (!batch) return;
+    // Ready for the next party: same list, empty fields, back at the top. Focus moves
+    // within this tap so the phone keyboard stays up.
+    haptic(10);
+    setDraft(blankDraft(draft.listId));
+    setError(null);
+    setFocusId(null);
+    formRef.current?.closest("[data-modal-body]")?.scrollTo({ top: 0, behavior: "smooth" });
+    nameRef.current?.focus({ preventScroll: true });
   };
+
+  const saveButton = (
+    <Button type="button" onMouseDown={keepFocus} onClick={save}>
+      {party ? "Save" : cleaned.length > 0 ? <SaveLabel count={cleaned.length} /> : "Save"}
+    </Button>
+  );
+  const closeLabel = added.length > 0 ? "Done" : "Cancel";
 
   return (
     <Modal
       title={party ? "Edit party" : "New party"}
       subtitle={party ? undefined : "Everyone invited together. They're ranked as one."}
       onClose={onClose}
+      form
+      closeLabel={closeLabel}
       footer={
-        <Button variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
-      }
-      action={
-        <Button size={phone ? "sm" : "default"} onClick={save}>
-          {party ? "Save" : cleaned.length > 0 ? <SaveLabel count={cleaned.length} /> : "Save"}
-        </Button>
+        <>
+          {!party && (
+            <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2.5 text-sm select-none" onMouseDown={keepFocus}>
+              <Switch checked={another} onCheckedChange={setAnother} onMouseDown={keepFocus} />
+              Add another
+            </label>
+          )}
+          {!phone && (
+            <Button variant="outline" onClick={onClose}>
+              {closeLabel}
+            </Button>
+          )}
+          {saveButton}
+        </>
       }
     >
+      {added.length > 0 && (
+        <div
+          key={added.length}
+          role="status"
+          className="mb-5 flex animate-in items-center gap-2.5 rounded-lg border bg-muted/40 py-2 pr-2 pl-3 text-sm"
+        >
+          <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
+          <p className="min-w-0 flex-1 truncate">
+            Added <span className="font-medium">{added[added.length - 1]}</span>
+          </p>
+          <Badge variant="secondary" className="tabular-nums">
+            {added.length} added
+          </Badge>
+        </div>
+      )}
       <form
+        ref={formRef}
         className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
           save();
+        }}
+        onKeyDownCapture={(e) => {
+          // Cmd/Ctrl+Enter saves from any field.
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            save();
+          }
         }}
       >
         <div className="space-y-2">
@@ -117,6 +202,7 @@ export function PartyForm({
             Party name
           </label>
           <Input
+            ref={nameRef}
             id="party-name"
             value={draft.name}
             placeholder="The Smith family"
@@ -177,7 +263,8 @@ export function PartyForm({
                       const next = draft.guests[i + 1];
                       if (next) refs.current.get(next.id)?.focus();
                       else if (g.name.trim()) addGuest(false);
-                      else (e.target as HTMLInputElement).blur();
+                      // Enter on an empty last row: the guests are done, so save.
+                      else save();
                     }}
                   />
                   <Button
