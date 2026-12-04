@@ -184,6 +184,10 @@ export function Modal({
           {subtitle && <div className="mb-5 text-sm text-muted-foreground">{subtitle}</div>}
           {children}
         </div>
+        {/* A `form` page keeps its footer buttons in a bar along the bottom, above the keyboard. */}
+        {form && !action && footer && (
+          <div className="flex shrink-0 justify-end gap-2 border-t bg-background px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">{footer}</div>
+        )}
       </div>
     );
   }
@@ -272,5 +276,15 @@ export function PageHeader({ title, description, children }: { title: string; de
       </div>
       {children}
     </div>
+  );
+}
+
+/** Two interlocking rings. */
+export function Logo() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-6" aria-hidden>
+      <circle cx="9" cy="12" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.75" />
+      <circle cx="15" cy="12" r="5.75" fill="none" stroke="var(--color-brand)" strokeWidth="1.75" />
+    </svg>
   );
 }

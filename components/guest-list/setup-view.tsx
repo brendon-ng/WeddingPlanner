@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Download, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Check, Download, FileUp, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ import { AnimatedNumber } from "@/components/ui/motion";
 
 import { PageHeader } from "./ui";
 
-export function SetupView({ plan }: { plan: Plan }) {
+export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void }) {
   const store = usePlanStore();
   const { update } = store;
   const s = plan.settings;
@@ -196,7 +197,7 @@ export function SetupView({ plan }: { plan: Plan }) {
         </Card>
       </section>
 
-      <DataSection plan={plan} />
+      <DataSection plan={plan} onImport={onImport} />
     </div>
   );
 }
@@ -223,7 +224,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
   );
 }
 
-function DataSection({ plan }: { plan: Plan }) {
+function DataSection({ plan, onImport }: { plan: Plan; onImport: () => void }) {
   const { update, replace } = usePlanStore();
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -240,14 +241,32 @@ function DataSection({ plan }: { plan: Plan }) {
 
   return (
     <section className="space-y-4">
-      <SectionTitle title="Your data" sub="Backups are plain JSON files you can keep or move to another device." />
+      <SectionTitle title="Your data" sub="Bring in a guest list you already have, or keep a backup of everything here." />
       <Card className="space-y-4 p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium">Import a guest list</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              CSV, JSON or a plain list. Adds parties unranked.{" "}
+              <Link href="/import-format" className="font-medium text-foreground underline underline-offset-4">
+                Format guide
+              </Link>
+            </p>
+          </div>
+          <Button variant="outline" onClick={onImport} className="sm:w-auto">
+            <FileUp /> Import list
+          </Button>
+        </div>
+        <div className="border-t pt-4">
+          <p className="text-sm font-medium">Backup</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">A JSON file of everything, rankings included. Restoring replaces your current list.</p>
+        </div>
         <div className="grid grid-cols-2 gap-2 sm:flex">
           <Button variant="outline" onClick={exportJson}>
-            <Download /> Export
+            <Download /> Export backup
           </Button>
           <Button variant="outline" onClick={() => file.current?.click()}>
-            <Upload /> Import
+            <Upload /> Restore backup
           </Button>
           <input
             ref={file}
@@ -259,12 +278,14 @@ function DataSection({ plan }: { plan: Plan }) {
               e.target.value = "";
               if (!f) return;
               try {
-                const next = normalizePlan(JSON.parse(await f.text()));
+                const raw = JSON.parse(await f.text());
+                if (!raw || !Array.isArray(raw.parties) || !Array.isArray(raw.lists)) throw new Error("not a backup");
+                const next = normalizePlan(raw);
                 if (!window.confirm(`Replace your current list with ${next.parties.length} parties from ${f.name}?`)) return;
                 replace(next);
                 setMsg(`Imported ${next.parties.length} parties.`);
               } catch {
-                setMsg("That file isn't a guest list backup.");
+                setMsg("That file isn't a backup from this app. To bring in a guest list, use Import list above.");
               }
             }}
           />
