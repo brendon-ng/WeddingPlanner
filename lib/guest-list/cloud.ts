@@ -34,6 +34,7 @@ import {
   updateProfile,
 } from "firebase/auth";
 import {
+  type DocumentData,
   type Firestore,
   arrayUnion,
   collection,
@@ -41,6 +42,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   getFirestore,
   onSnapshot,
@@ -399,24 +401,37 @@ function parsePlan(json: unknown): Plan {
   }
 }
 
+function toRemote(d: DocumentData, pending: boolean): RemotePlan {
+  return {
+    plan: parsePlan(d.json),
+    rev: typeof d.rev === "number" ? d.rev : 0,
+    inviteCode: d.inviteCode ?? "",
+    members: d.members ?? [],
+    memberNames: d.memberNames ?? {},
+    pending,
+  };
+}
+
 export function watchPlan(planId: string, cb: (p: RemotePlan | null) => void, onError: (e: Error) => void): () => void {
   const { db } = services();
   return onSnapshot(
     doc(db, "plans", planId),
     (snap) => {
-      if (!snap.exists()) return cb(null);
-      const d = snap.data();
-      cb({
-        plan: parsePlan(d.json),
-        rev: typeof d.rev === "number" ? d.rev : 0,
-        inviteCode: d.inviteCode ?? "",
-        members: d.members ?? [],
-        memberNames: d.memberNames ?? {},
-        pending: snap.metadata.hasPendingWrites,
-      });
+      if (snap.exists()) return cb(toRemote(snap.data(), snap.metadata.hasPendingWrites));
+      // "Missing" from the local cache only means it isn't cached yet (e.g. a list
+      // just joined): wait for the server's answer.
+      if (!snap.metadata.fromCache) cb(null);
     },
     onError,
   );
+}
+
+/** Reads a plan straight from the server, so a list just joined or opened shows at once. */
+export async function loadPlan(planId: string): Promise<RemotePlan | null> {
+  const { db } = services();
+  const ref = doc(db, "plans", planId);
+  const snap = await getDocFromServer(ref).catch(() => getDoc(ref));
+  return snap.exists() ? toRemote(snap.data(), false) : null;
 }
 
 /**

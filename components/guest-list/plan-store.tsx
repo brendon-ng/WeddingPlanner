@@ -273,12 +273,15 @@ class PlanSync {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.verifyTimer) clearInterval(this.verifyTimer);
     this.verifyTimer = null;
+    if (this.watchdog) clearTimeout(this.watchdog);
     this.stopLinkWatch?.();
     this.stopLinkWatch = null;
     for (const c of this.cleanups.splice(0)) c();
   }
 
   private run = 0;
+  private lastRelookup = 0;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
   private stopLinkWatch: (() => void) | null = null;
   private verifyTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -358,10 +361,14 @@ class PlanSync {
         // Same account and list as last time: keep the cached copy and any unsaved edits.
         this.adopt(id, cached.base, this.plan ?? cached.base.plan, cached.dirty);
       } else {
-        // Opening a list this device didn't have: set the device's own list aside, then load.
+        // Opening a list this device didn't have: set the device's own list aside, then
+        // load it straight from the server so it shows at once, and listen for changes.
         this.setAsideDeviceList();
         this.set({ plan: null });
+        const first = await cloud.loadPlan(id).catch(() => null);
+        if (this.stopped || this.user?.uid !== u.uid) return;
         this.adopt(id, null, null, false);
+        if (first) this.onRemote(id, first);
       }
     } catch (e) {
       if (this.stopped) return;
@@ -388,22 +395,42 @@ class PlanSync {
     if (local) this.set({ plan: local }, { dirty });
     this.persistMeta();
     const cloud = this.cloud!;
-    this.unsubPlan = cloud.watchPlan(
-      id,
-      (remote) => this.onRemote(id, remote),
-      (e) => {
-        if (this.planId !== id) return;
-        if (errorCode(e) === "permission-denied") {
-          // Removed from this list, or the cache is stale: look the plan up again.
-          write(META_KEY, null);
-          const u = this.user;
-          this.detach();
-          if (u) void this.connect(u);
-          return;
-        }
-        this.set({}, { sync: "error", error: cloud.authErrorMessage(e) });
-      },
-    );
+    let heard = false;
+    const listen = () =>
+      cloud.watchPlan(
+        id,
+        (remote) => {
+          heard = true;
+          this.onRemote(id, remote);
+        },
+        (e) => onError(e),
+      );
+    const onError = (e: Error) => {
+      if (this.planId !== id) return;
+      const u = this.user;
+      // Removed from this list, or the cache is stale: look the plan up again (not in a loop).
+      if (errorCode(e) === "permission-denied" && u && Date.now() - this.lastRelookup > 15000) {
+        this.lastRelookup = Date.now();
+        write(META_KEY, null);
+        this.detach();
+        void this.connect(u);
+        return;
+      }
+      this.set({}, { sync: "error", error: cloud.authErrorMessage(e) });
+    };
+    this.unsubPlan = listen();
+    // Safety net: if the live listener hasn't delivered in a few seconds, fetch the
+    // list directly so nobody is left looking at a spinner, and start listening afresh.
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      if (heard || this.planId !== id) return;
+      this.unsubPlan?.();
+      this.unsubPlan = listen();
+      cloud
+        .loadPlan(id)
+        .then((remote) => remote && this.onRemote(id, remote))
+        .catch(() => {});
+    }, 4000);
     if (dirty) this.scheduleSave(0);
   }
 
