@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, newId } from "@/lib/guest-list/model";
 
-import { ICON, Icon, Modal, btnGhost, btnPrimary, btnSecondary, eyebrow, field, iconBtn, input, muted } from "./ui";
+import { ICON, Icon, Modal, btnGhost, btnPrimary, btnSecondary, eyebrow, field, iconBtn, input, muted, useIsPhone } from "./ui";
 
 type Draft = { name: string; listId: string; guests: Guest[]; note: string };
 
@@ -34,6 +34,8 @@ export function PartyForm({
   const [error, setError] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLInputElement>());
+  // On phones, don't pop the keyboard while the page is still sliding in; let the person tap a field.
+  const phone = useIsPhone();
 
   // Focus a guest field that was just added.
   useEffect(() => {
@@ -85,14 +87,14 @@ export function PartyForm({
       subtitle={party ? undefined : "Everyone invited together. They're ranked as one."}
       onClose={onClose}
       footer={
-        <>
-          <button className={`${btnGhost} mr-auto`} onClick={onClose}>
-            Cancel
-          </button>
-          <button className={`${btnPrimary} min-w-36`} onClick={save}>
-            {party ? "Save" : cleaned.length > 0 ? `Save · party of ${cleaned.length}` : "Save"}
-          </button>
-        </>
+        <button className={`${btnGhost} mr-auto`} onClick={onClose}>
+          Cancel
+        </button>
+      }
+      action={
+        <button className={`${btnPrimary} sm:min-w-36`} onClick={save}>
+          {party ? "Save" : cleaned.length > 0 ? <SaveLabel count={cleaned.length} /> : "Save"}
+        </button>
       }
     >
       <form
@@ -118,7 +120,7 @@ export function PartyForm({
                 refs.current.get(draft.guests[0]?.id)?.focus();
               }
             }}
-            autoFocus={!party}
+            autoFocus={!party && !phone}
           />
           <span className={`mt-1.5 block text-xs ${muted}`}>Optional. Leave blank to name it after the guests.</span>
         </label>
@@ -250,5 +252,14 @@ export function PartyForm({
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
     </Modal>
+  );
+}
+
+/** "Save" on phones (tight top bar), "Save · party of 3" with room to spare. */
+function SaveLabel({ count }: { count: number }) {
+  return (
+    <span>
+      Save<span className="hidden sm:inline"> · party of {count}</span>
+    </span>
   );
 }

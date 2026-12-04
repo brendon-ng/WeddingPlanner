@@ -107,8 +107,6 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
-    /* Keep the page from rubber-banding the fixed tab bar around. */
-    overscroll-behavior-y: none;
   }
   body {
     @apply bg-paper text-ink;

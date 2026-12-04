@@ -44,15 +44,29 @@ function subscribeViewport(cb: () => void) {
   };
 }
 
-/** Height of the on-screen keyboard (or anything covering the bottom of the layout viewport), in px. */
-function keyboardInset(): number {
+/** The visible area (above the keyboard, below any browser bars), as "top,height". */
+function viewportBox(): string {
   const vv = window.visualViewport;
-  if (!vv) return 0;
-  return Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  return vv ? `${Math.round(vv.offsetTop)},${Math.round(vv.height)}` : `0,${window.innerHeight}`;
 }
 
-export function useKeyboardInset(): number {
-  return useSyncExternalStore(subscribeViewport, keyboardInset, () => 0);
+/** Top offset and height of the visible area; follows the on-screen keyboard. */
+export function useVisualViewport(): { top: number; height: number } | null {
+  const box = useSyncExternalStore(subscribeViewport, viewportBox, () => "");
+  if (!box) return null;
+  const [top, height] = box.split(",").map(Number);
+  return { top, height };
+}
+
+function subscribeWidth(cb: () => void) {
+  const mq = window.matchMedia("(max-width: 639px)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+}
+
+/** Phone-width layout (below Tailwind's `sm`). */
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(subscribeWidth, () => window.matchMedia("(max-width: 639px)").matches, () => false);
 }
 
 /** True while a text field has focus and the visible area has shrunk, i.e. the keyboard is up. */
@@ -79,21 +93,24 @@ export function useKeyboardOpen(): boolean {
   return focused && height > 0 && typeof window !== "undefined" && height < window.screen.height * 0.75;
 }
 
-/** Locks page scroll behind a sheet without the iOS jump-to-top (body position trick). */
+/**
+ * Stops the page behind a sheet from scrolling. `overflow: hidden` on both the
+ * root and body works on current iOS without the jump-to-top that the
+ * `position: fixed` trick causes when the keyboard opens and closes.
+ */
+let locks = 0;
 function lockScroll(): () => void {
-  const y = window.scrollY;
+  const html = document.documentElement.style;
   const body = document.body.style;
-  const prev = { position: body.position, top: body.top, width: body.width, overflow: body.overflow };
-  body.position = "fixed";
-  body.top = `-${y}px`;
-  body.width = "100%";
-  body.overflow = "hidden";
+  if (locks++ === 0) {
+    html.overflow = "hidden";
+    body.overflow = "hidden";
+  }
   return () => {
-    body.position = prev.position;
-    body.top = prev.top;
-    body.width = prev.width;
-    body.overflow = prev.overflow;
-    window.scrollTo(0, y);
+    if (--locks === 0) {
+      html.overflow = "";
+      body.overflow = "";
+    }
   };
 }
 
@@ -102,9 +119,10 @@ function lockScroll(): () => void {
 /**
  * Bottom sheet on phones, centred dialog on wider screens.
  * - Slides in and out; closes on Escape, backdrop tap or the close button.
- * - Sits on top of the on-screen keyboard and shrinks to the visible area, so
- *   the footer buttons and the focused field are never hidden behind it.
- * - Locks the page behind it so scrolling the sheet never scrolls the page.
+ * - With `action` (forms): on phones it becomes a full-screen page with Cancel
+ *   and the action in a top bar, sized to the area above the on-screen keyboard,
+ *   so nothing important ever sits under the keyboard and only the form scrolls.
+ * - The page behind never scrolls while it is open.
  */
 export function Modal({
   title,
@@ -112,30 +130,38 @@ export function Modal({
   onClose,
   children,
   footer,
+  action,
 }: {
   title: string;
   subtitle?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Primary button for a form. On phones it moves to the top bar. */
+  action?: React.ReactNode;
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
-  const kb = useKeyboardInset();
+  const phone = useIsPhone();
+  const vv = useVisualViewport();
 
+  // Keep the latest onClose without re-running the mount effect: parents pass a new
+  // function every render, and re-running it would steal focus from the field being typed in.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
   const close = useCallback(() => {
     setClosing(true);
-    setTimeout(onClose, 190);
-  }, [onClose]);
+    setTimeout(() => onCloseRef.current(), 190);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     const unlock = lockScroll();
     const prevFocus = document.activeElement as HTMLElement | null;
-    // Focus the panel, unless a field inside asked for autofocus.
     if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener("keydown", onKey);
@@ -144,27 +170,44 @@ export function Modal({
     };
   }, [close]);
 
-  // Keep a focused field in view once the keyboard has finished opening.
-  useEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    const onFocus = (e: FocusEvent) => {
-      const t = e.target as HTMLElement;
-      if (!t.matches("input:not([type=checkbox]):not([type=range]),select,textarea")) return;
-      setTimeout(() => t.scrollIntoView({ block: "nearest", behavior: "smooth" }), 280);
-    };
-    el.addEventListener("focusin", onFocus);
-    return () => el.removeEventListener("focusin", onFocus);
-  }, []);
+  // Phone form: a full-screen page pinned to the visible area.
+  if (phone && action) {
+    return (
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`fixed inset-x-0 top-0 z-50 flex flex-col bg-surface outline-none ${closing ? "animate-sheet-out" : "animate-sheet-in"}`}
+        style={vv ? { top: vv.top, height: vv.height } : { bottom: 0 }}
+      >
+        <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-line px-2 pt-[env(safe-area-inset-top)]">
+          <div className="flex h-14 items-center">
+            <button onClick={close} className={`${btnGhost} px-3!`}>
+              Cancel
+            </button>
+          </div>
+          <h2 id={titleId} className="truncate text-center font-serif text-xl font-semibold">
+            {title}
+          </h2>
+          <div className="flex h-14 items-center justify-end">{action}</div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))]">
+          {subtitle && <div className={`-mt-1 mb-5 text-sm ${muted}`}>{subtitle}</div>}
+          {children}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="fixed inset-x-0 top-0 z-50 flex items-end justify-center sm:items-center sm:p-6" style={{ bottom: kb }}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
       <button
         aria-label="Close"
         tabIndex={-1}
         onClick={close}
-        className={`absolute inset-0 bg-[rgb(20_14_11/0.45)] backdrop-blur-[2px] ${closing ? "animate-fade-out" : "animate-fade-in"}`}
-        style={{ bottom: -kb }}
+        className={`absolute inset-0 touch-none bg-[rgb(20_14_11/0.45)] backdrop-blur-[2px] ${closing ? "animate-fade-out" : "animate-fade-in"}`}
       />
       <div
         ref={panel}
@@ -172,7 +215,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative flex max-h-[calc(100%-env(safe-area-inset-top)-12px)] w-full flex-col rounded-t-[28px] bg-surface shadow-sheet outline-none sm:max-h-[min(720px,100%)] sm:max-w-lg sm:rounded-3xl sm:shadow-lift ${
+        className={`relative flex max-h-[calc(100dvh-env(safe-area-inset-top)-24px)] w-full flex-col rounded-t-[28px] bg-surface shadow-sheet outline-none sm:max-h-[min(720px,calc(100dvh-48px))] sm:max-w-lg sm:rounded-3xl sm:shadow-lift ${
           closing ? "animate-sheet-out sm:animate-dialog-out" : "animate-sheet-in sm:animate-dialog-in"
         }`}
       >
@@ -188,18 +231,14 @@ export function Modal({
             <CloseIcon />
           </button>
         </div>
-        <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-4 pb-6">
-          {children}
-        </div>
-        {footer && (
-          <div
-            className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-surface/95 px-4 pt-3 backdrop-blur sm:rounded-b-3xl sm:px-6"
-            style={{ paddingBottom: kb > 0 ? 12 : "max(12px, env(safe-area-inset-bottom))" }}
-          >
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-4 pb-6">{children}</div>
+        {(footer || action) && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:rounded-b-3xl sm:px-6">
             {footer}
+            {action}
           </div>
         )}
-        {!footer && <div className="shrink-0" style={{ height: kb > 0 ? 0 : "env(safe-area-inset-bottom)" }} />}
+        {!footer && !action && <div className="shrink-0 pb-[env(safe-area-inset-bottom)]" />}
       </div>
     </div>
   );

@@ -234,7 +234,7 @@ function RankerApp() {
         </ul>
       </nav>
 
-      {toast && toastEntry && !placement && (
+      {toast && toastEntry && !placement && !form && !sheetParty && !hintParty && (
         <div
           key={toast.key}
           role="status"
