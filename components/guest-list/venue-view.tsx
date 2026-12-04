@@ -1,11 +1,17 @@
 "use client";
 
+import { CheckCircle2, Minus, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Slider } from "@/components/ui/slider";
 
 import { cutoffFor, describeHeadcount, expectedAttendance, mergedOrder, normalisedShares } from "@/lib/guest-list/counting";
 import type { Plan, Settings } from "@/lib/guest-list/model";
 
-import { ICON, Icon, btnSecondary, card, eyebrow, field, haptic, iconBtn, muted } from "./ui";
+import { PageHeader, haptic } from "./ui";
 
 /** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
 export function VenueView({
@@ -38,10 +44,10 @@ export function VenueView({
 
   if (order.length === 0) {
     return (
-      <div className={`${card} mx-auto max-w-md p-8 text-center`}>
-        <p className="font-serif text-2xl font-semibold">Rank a few parties first</p>
-        <p className={`mt-2 text-sm ${muted}`}>Then this page shows where the line falls for each venue size.</p>
-      </div>
+      <Card className="mx-auto max-w-md p-8 text-center">
+        <p className="font-semibold">Rank a few parties first</p>
+        <p className="mt-1 text-sm text-muted-foreground">Then this page shows where the line falls for each venue size.</p>
+      </Card>
     );
   }
 
@@ -53,19 +59,16 @@ export function VenueView({
   return (
     <div className="space-y-12">
       <section className="space-y-4">
-        <div>
-          <p className={eyebrow}>From your cutoff</p>
-          <h1 className="mt-1.5 font-serif text-4xl font-semibold">What size venue do we need?</h1>
-        </div>
-        <div className={`${card} p-5 sm:p-7`}>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <PageHeader title="What size venue do we need?" description="Drag to where you'd draw the line." />
+        <Card className="p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="font-serif text-[64px] leading-none font-semibold tabular-nums text-accent sm:text-7xl">
+              <p className="text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
                 {at?.cumulative.seats ?? 0}
-                <span className="ml-2 font-sans text-lg font-medium text-muted">seats</span>
+                <span className="ml-1.5 text-base font-normal tracking-normal text-muted-foreground">seats</span>
               </p>
               {at && (
-                <p className={`mt-2 text-sm ${muted}`}>
+                <p className="mt-1.5 text-sm text-muted-foreground">
                   {describeHeadcount(at.cumulative)}
                   {decline > 0 && ` · about ${expectedAttendance(at.cumulative.seats, decline)} attend`}
                 </p>
@@ -73,42 +76,39 @@ export function VenueView({
             </div>
             {at && (
               <p className="text-sm sm:max-w-[45%] sm:text-right">
-                <span className={muted}>
+                <span className="text-muted-foreground">
                   Top {through} of {order.length} parties, through
                 </span>{" "}
                 <PartyLink entry={at} onOpen={onOpen} />
               </p>
             )}
           </div>
-          <div className="mt-6 flex items-center gap-2">
-            <button className={`${iconBtn} border border-line`} aria-label="Move the line up one party" disabled={through <= 1} onClick={() => step(-1)}>
-              <Icon d={ICON.minus} />
-            </button>
-            <input
-              type="range"
+          <div className="mt-5 flex items-center gap-3">
+            <Button variant="outline" size="icon" aria-label="Move the line up one party" disabled={through <= 1} onClick={() => step(-1)}>
+              <Minus />
+            </Button>
+            <Slider
               min={1}
               max={order.length}
-              value={through}
-              onChange={(e) => setThroughPick(Number(e.target.value))}
+              step={1}
+              value={[through]}
+              onValueChange={([v]) => setThroughPick(v)}
               aria-label="Cutoff position"
-              aria-valuetext={at ? `Through number ${through}, ${at.party.name}` : undefined}
-              className="h-11 min-w-0 flex-1 cursor-pointer"
+              className="min-w-0 flex-1"
             />
-            <button className={`${iconBtn} border border-line`} aria-label="Move the line down one party" disabled={through >= order.length} onClick={() => step(1)}>
-              <Icon d={ICON.plus} />
-            </button>
+            <Button variant="outline" size="icon" aria-label="Move the line down one party" disabled={through >= order.length} onClick={() => step(1)}>
+              <Plus />
+            </Button>
           </div>
-          <p className="mt-1 text-center text-xs text-faint">Drag to where you&apos;d draw the line</p>
-        </div>
-        {total && <p className={`text-sm ${muted}`}>Everyone ranked comes to {total.seats} seats: {describeHeadcount(total)}.</p>}
+        </Card>
+        {total && <p className="text-sm text-muted-foreground">Everyone ranked comes to {total.seats} seats: {describeHeadcount(total)}.</p>}
       </section>
 
       <section className="space-y-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className={eyebrow}>From your venue</p>
-            <h2 className="mt-1.5 font-serif text-4xl font-semibold">Where&apos;s the line?</h2>
-          </div>
+        <PageHeader
+          title="Where's the line?"
+          description={decline > 0 ? `For each venue size, assuming ${decline}% of invitees decline.` : "For each venue size you're considering."}
+        >
           <form
             className="flex gap-2"
             onSubmit={(e) => {
@@ -117,8 +117,8 @@ export function VenueView({
               (document.activeElement as HTMLElement | null)?.blur();
             }}
           >
-            <input
-              className={`${field} min-w-0 flex-1 sm:w-32 sm:flex-none`}
+            <Input
+              className="flex-1 sm:w-32 sm:flex-none"
               inputMode="numeric"
               enterKeyHint="done"
               placeholder="Venue seats"
@@ -126,58 +126,59 @@ export function VenueView({
               value={newSize}
               onChange={(e) => setNewSize(e.target.value.replace(/\D/g, "").slice(0, 5))}
             />
-            <button className={`${btnSecondary} whitespace-nowrap`} type="submit" disabled={!newSize}>
-              <Icon d={ICON.plus} className="h-4 w-4" /> Add
-            </button>
+            <Button variant="outline" className="h-10 sm:h-9" type="submit" disabled={!newSize}>
+              <Plus /> Add
+            </Button>
           </form>
-        </div>
-        {decline > 0 && <p className={`text-sm ${muted}`}>Assuming {decline}% of invitees decline. Change it on the Setup tab.</p>}
+        </PageHeader>
         <div className="grid gap-3 md:grid-cols-2">
-          {sizes.map((size, i) => {
+          {sizes.map((size) => {
             const c = cutoffFor(order, size, decline);
             const fill = total && total.seats > 0 ? Math.min(1, c.seatsUsed / total.seats) : 0;
             return (
-              <article key={size} className={`${card} animate-rise space-y-4 p-5`} style={{ animationDelay: `${i * 50}ms` }}>
+              <Card key={size} className="animate-in space-y-4 p-5">
                 <header className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="font-serif text-3xl leading-none font-semibold tabular-nums">
+                    <h3 className="text-2xl font-semibold tracking-tight tabular-nums">
                       {size}
-                      <span className="ml-1.5 font-sans text-sm font-medium text-muted">seats</span>
+                      <span className="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground">seats</span>
                     </h3>
-                    <p className={`mt-1.5 text-sm ${muted}`}>
+                    <p className="mt-0.5 text-sm text-muted-foreground">
                       {c.included.length} of {order.length} parties · {c.seatsUsed} invited
                       {decline > 0 ? ` of ${c.inviteBudget}` : ""}
                     </p>
                   </div>
-                  <button
-                    className={`${iconBtn} -mt-2 -mr-2`}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="-mt-1 -mr-2 text-muted-foreground"
                     aria-label={`Remove ${size} seats`}
                     onClick={() => onSettings({ venueSizes: sizes.filter((s) => s !== size) })}
                   >
-                    <Icon d="M6 6l12 12M18 6 6 18" className="h-4 w-4" />
-                  </button>
+                    <X />
+                  </Button>
                 </header>
                 <div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
-                    <div className="h-full rounded-full bg-accent transition-[width] duration-700 ease-[var(--ease-out-soft)]" style={{ width: `${fill * 100}%` }} />
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+                    <div className="h-full rounded-full bg-foreground transition-[width] duration-700 ease-out" style={{ width: `${fill * 100}%` }} />
                   </div>
-                  <p className="mt-1.5 text-xs text-faint">{Math.round(fill * 100)}% of everyone ranked</p>
+                  <p className="mt-1.5 text-xs text-muted-foreground">{Math.round(fill * 100)}% of everyone ranked</p>
                 </div>
                 {c.firstOut ? (
                   <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm">
-                    <dt className="text-faint">Last in</dt>
+                    <dt className="text-muted-foreground">Last in</dt>
                     <dd className="min-w-0">{c.lastIn ? <PartyLink entry={c.lastIn} onOpen={onOpen} /> : "No one"}</dd>
-                    <dt className="text-faint">First out</dt>
+                    <dt className="text-muted-foreground">First out</dt>
                     <dd className="min-w-0">
-                      <PartyLink entry={c.firstOut} onOpen={onOpen} /> <span className="text-faint">· {c.firstOut.headcount.seats} seats</span>
+                      <PartyLink entry={c.firstOut} onOpen={onOpen} /> <span className="text-muted-foreground">· {c.firstOut.headcount.seats} seats</span>
                     </dd>
                     {c.seatsLeft > 0 && (
                       <>
-                        <dt className="text-faint">Spare</dt>
+                        <dt className="text-muted-foreground">Spare</dt>
                         <dd>
                           {c.seatsLeft} {c.seatsLeft === 1 ? "seat" : "seats"}
                           {c.couldSqueeze.length > 0 && (
-                            <span className={muted}>
+                            <span className="text-muted-foreground">
                               {" "}
                               · could fit{" "}
                               {c.couldSqueeze.slice(0, 2).map((e, j) => (
@@ -194,23 +195,23 @@ export function VenueView({
                     )}
                   </dl>
                 ) : (
-                  <p className="flex items-center gap-2 rounded-xl bg-success-soft px-3 py-2 text-sm font-medium text-success">
-                    <Icon d={ICON.check} className="h-4 w-4" /> Everyone fits, {c.seatsLeft} seats to spare
+                  <p className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm font-medium text-success">
+                    <CheckCircle2 className="size-4" /> Everyone fits, {c.seatsLeft} seats to spare
                   </p>
                 )}
                 {multi && (
-                  <ul className="space-y-1.5 border-t border-line pt-3 text-sm">
+                  <ul className="space-y-1.5 border-t pt-3 text-sm">
                     {plan.lists.map((l) => (
                       <li key={l.id} className="flex justify-between gap-2">
                         <span>{l.name}</span>
-                        <span className="text-faint tabular-nums">
+                        <span className="text-muted-foreground tabular-nums">
                           {c.perList.get(l.id) ?? 0} seats · aim {Math.round((shares.get(l.id) ?? 0) * 100)}%
                         </span>
                       </li>
                     ))}
                   </ul>
                 )}
-              </article>
+              </Card>
             );
           })}
         </div>
@@ -222,7 +223,7 @@ export function VenueView({
 function PartyLink({ entry, onOpen }: { entry: { party: { id: string; name: string }; position: number }; onOpen: (id: string) => void }) {
   return (
     <button
-      className="-my-2 inline py-2 text-left font-medium text-accent decoration-accent/40 underline-offset-4 transition-opacity hover:underline active:opacity-60"
+      className="-my-2 inline py-2 text-left font-medium underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-foreground active:opacity-60"
       onClick={() => onOpen(entry.party.id)}
     >
       #{entry.position} {entry.party.name}

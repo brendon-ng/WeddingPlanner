@@ -1,10 +1,18 @@
 "use client";
 
+import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
 import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, newId } from "@/lib/guest-list/model";
 
-import { ICON, Icon, Modal, btnGhost, btnPrimary, btnSecondary, eyebrow, field, iconBtn, input, muted, useIsPhone } from "./ui";
+import { Modal, useIsPhone } from "./ui";
+
+const label = "text-sm font-medium";
+const help = "text-xs text-muted-foreground";
 
 type Draft = { name: string; listId: string; guests: Guest[]; note: string };
 
@@ -87,14 +95,14 @@ export function PartyForm({
       subtitle={party ? undefined : "Everyone invited together. They're ranked as one."}
       onClose={onClose}
       footer={
-        <button className={`${btnGhost} mr-auto`} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Cancel
-        </button>
+        </Button>
       }
       action={
-        <button className={`${btnPrimary} sm:min-w-36`} onClick={save}>
+        <Button size={phone ? "sm" : "default"} onClick={save}>
           {party ? "Save" : cleaned.length > 0 ? <SaveLabel count={cleaned.length} /> : "Save"}
-        </button>
+        </Button>
       }
     >
       <form
@@ -104,10 +112,12 @@ export function PartyForm({
           save();
         }}
       >
-        <label className="block">
-          <span className={eyebrow}>Party name</span>
-          <input
-            className={`${input} mt-2`}
+        <div className="space-y-2">
+          <label htmlFor="party-name" className={label}>
+            Party name
+          </label>
+          <Input
+            id="party-name"
             value={draft.name}
             placeholder="The Smith family"
             autoComplete="off"
@@ -122,44 +132,35 @@ export function PartyForm({
             }}
             autoFocus={!party && !phone}
           />
-          <span className={`mt-1.5 block text-xs ${muted}`}>Optional. Leave blank to name it after the guests.</span>
-        </label>
+          <p className={help}>Optional. Leave blank to name it after the guests.</p>
+        </div>
 
         {plan.lists.length > 1 && (
-          <div>
-            <span className={eyebrow}>On which list</span>
-            <div className="mt-2 flex flex-wrap gap-2" role="radiogroup">
-              {plan.lists.map((l) => (
-                <button
-                  type="button"
-                  key={l.id}
-                  role="radio"
-                  aria-checked={draft.listId === l.id}
-                  onClick={() => setDraft({ ...draft, listId: l.id })}
-                  className={`min-h-11 rounded-full border px-4 text-sm font-medium transition active:scale-95 ${
-                    draft.listId === l.id ? "border-accent bg-accent-soft text-accent" : "border-line-strong bg-surface text-ink hover:bg-surface-2"
-                  }`}
-                >
-                  {l.name}
-                </button>
-              ))}
-            </div>
-            {party && party.listId !== draft.listId && <p className={`mt-1.5 text-xs ${muted}`}>Moving lists means placing this party again on its new list.</p>}
+          <div className="space-y-2">
+            <p className={label}>List</p>
+            <Segmented
+              aria-label="Which list"
+              value={draft.listId}
+              onChange={(v) => setDraft({ ...draft, listId: v })}
+              options={plan.lists.map((l) => ({ value: l.id, label: l.name }))}
+              className="flex w-full overflow-x-auto"
+            />
+            {party && party.listId !== draft.listId && <p className={help}>Moving lists means placing this party again on its new list.</p>}
           </div>
         )}
 
-        <fieldset>
-          <legend className={eyebrow}>Guests</legend>
-          <ul className="mt-2 space-y-2.5">
+        <fieldset className="space-y-2">
+          <legend className={`${label} mb-2`}>Guests</legend>
+          <ul className="divide-y rounded-lg border">
             {draft.guests.map((g, i) => (
-              <li key={g.id} className="animate-rise rounded-2xl border border-line bg-surface-2/50 p-2.5">
+              <li key={g.id} className="animate-in space-y-2.5 p-3">
                 <div className="flex items-center gap-1.5">
-                  <input
+                  <Input
                     ref={(el) => {
                       if (el) refs.current.set(g.id, el);
                       else refs.current.delete(g.id);
                     }}
-                    className={`${field} min-w-0 flex-1 bg-surface`}
+                    className="flex-1"
                     value={g.name}
                     aria-label={`Guest ${i + 1} name`}
                     placeholder={g.plusOne ? "Plus-one" : i === 0 ? "Joe Smith" : "Full name"}
@@ -179,75 +180,61 @@ export function PartyForm({
                       else (e.target as HTMLInputElement).blur();
                     }}
                   />
-                  <button
+                  <Button
                     type="button"
-                    className={iconBtn}
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
                     aria-label={`Remove ${g.name || "guest"}`}
                     onClick={() => setDraft((d) => ({ ...d, guests: d.guests.filter((x) => x.id !== g.id) }))}
                   >
-                    <Icon d={ICON.trash} className="h-[18px] w-[18px]" />
-                  </button>
+                    <Trash2 />
+                  </Button>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <div className="flex rounded-full border border-line bg-surface p-0.5" role="radiogroup" aria-label={`Age for ${g.name || "guest"}`}>
-                    {AGE_CLASSES.map((a) => (
-                      <button
-                        type="button"
-                        key={a.value}
-                        role="radio"
-                        aria-checked={g.age === a.value}
-                        title={a.hint}
-                        onClick={() => setGuest(g.id, { age: a.value as AgeClass })}
-                        className={`min-h-11 rounded-full px-2.5 text-[13px] font-medium transition active:scale-95 sm:px-3 ${
-                          g.age === a.value ? "bg-ink text-paper" : "text-muted hover:text-ink"
-                        }`}
-                      >
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={g.plusOne}
-                    onClick={() => setGuest(g.id, { plusOne: !g.plusOne })}
-                    className={`inline-flex min-h-12 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition active:scale-95 ${
-                      g.plusOne ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface text-muted hover:text-ink"
-                    }`}
-                  >
-                    {g.plusOne && <Icon d={ICON.check} className="h-3.5 w-3.5" />}
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+                  <Segmented
+                    size="sm"
+                    aria-label={`Age for ${g.name || "guest"}`}
+                    value={g.age}
+                    onChange={(v) => setGuest(g.id, { age: v as AgeClass })}
+                    options={AGE_CLASSES.map((a) => ({ value: a.value, label: a.label, title: a.hint }))}
+                  />
+                  <label className="flex items-center gap-2 text-sm">
+                    <Switch checked={g.plusOne} onCheckedChange={(v) => setGuest(g.id, { plusOne: v })} aria-label={`${g.name || "Guest"} is a plus-one`} />
                     Plus-one
-                  </button>
+                  </label>
                 </div>
               </li>
             ))}
           </ul>
           {error && (
-            <p role="alert" className="mt-2 text-sm text-danger">
+            <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={btnSecondary} onClick={() => addGuest(false)}>
-              <Icon d={ICON.plus} className="h-4 w-4" /> Guest
-            </button>
-            <button type="button" className={btnSecondary} onClick={() => addGuest(true)}>
-              <Icon d={ICON.plus} className="h-4 w-4" /> Plus-one
-            </button>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" onClick={() => addGuest(false)}>
+              <Plus /> Guest
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => addGuest(true)}>
+              <Plus /> Plus-one
+            </Button>
           </div>
         </fieldset>
 
-        <label className="block">
-          <span className={eyebrow}>Note</span>
-          <input
-            className={`${input} mt-2`}
+        <div className="space-y-2">
+          <label htmlFor="party-note" className={label}>
+            Note
+          </label>
+          <Input
+            id="party-note"
             value={draft.note}
-            placeholder="College roommate · went to their wedding"
+            placeholder="College roommate, went to their wedding"
             autoComplete="off"
             enterKeyHint="done"
             onChange={(e) => setDraft({ ...draft, note: e.target.value })}
           />
-        </label>
+        </div>
         {/* Lets the keyboard's Go/Done key submit. */}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>

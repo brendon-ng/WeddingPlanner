@@ -1,63 +1,121 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:is(.dark *));
+
 /*
- * Design tokens. Utilities like `bg-paper`, `text-ink`, `border-line` and
- * `bg-accent` read these variables, so dark mode only swaps values below.
- * Palette: warm paper and ink with a deep rosewood accent and a champagne
- * hairline, to feel like good stationery rather than a dashboard.
+ * Design tokens, in the style of shadcn/ui's neutral theme: near-black primary
+ * on white, quiet grey borders, and one muted rose used sparingly for the
+ * cutoff line. Utilities like `bg-card`, `text-muted-foreground` and
+ * `border-border` read these, so dark mode only swaps the values.
  */
-@theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-cormorant), "Cormorant Garamond", ui-serif, Georgia, serif;
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --brand: oklch(0.55 0.13 10);
+  --brand-soft: oklch(0.97 0.015 10);
+  --success: oklch(0.52 0.12 155);
+}
 
-  --color-paper: #faf7f2;
-  --color-surface: #ffffff;
-  --color-surface-2: #f4efe7;
-  --color-line: #e7dfd3;
-  --color-line-strong: #d6cbbb;
-  --color-ink: #1f1a17;
-  --color-muted: #6f655c;
-  --color-faint: #9c9186;
-  --color-accent: #8a2c43;
-  --color-accent-hover: #74223a;
-  --color-accent-press: #5f1b2f;
-  --color-accent-ink: #ffffff;
-  --color-accent-soft: #f7e9ec;
-  --color-gold: #b08d57;
-  --color-success: #2f6a4a;
-  --color-success-soft: #e7f2ea;
-  --color-danger: #b42318;
-  --color-danger-soft: #fdecea;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.185 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --brand: oklch(0.75 0.11 10);
+    --brand-soft: oklch(0.25 0.03 10);
+    --success: oklch(0.75 0.13 155);
+    color-scheme: dark;
+  }
+}
 
-  --shadow-card: 0 1px 2px rgb(31 26 23 / 0.04), 0 1px 1px rgb(31 26 23 / 0.03);
-  --shadow-lift: 0 10px 30px -12px rgb(31 26 23 / 0.25), 0 2px 6px rgb(31 26 23 / 0.06);
-  --shadow-sheet: 0 -8px 40px -12px rgb(31 26 23 / 0.3);
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
-
-  --animate-sheet-in: sheet-in 320ms var(--ease-out-soft);
+  --animate-in: enter 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-out: exit 150ms ease-in forwards;
+  --animate-sheet-in: sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
   --animate-sheet-out: sheet-out 200ms ease-in forwards;
-  --animate-dialog-in: dialog-in 220ms var(--ease-out-soft);
-  --animate-dialog-out: dialog-out 160ms ease-in forwards;
-  --animate-fade-in: fade-in 200ms ease-out;
-  --animate-fade-out: fade-out 180ms ease-in forwards;
-  --animate-rise: rise 360ms var(--ease-out-soft) both;
-  --animate-pop: pop 420ms var(--ease-out-soft);
-  --animate-flash: flash 1600ms ease-out;
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-fade-out: fade-out 150ms ease-in forwards;
+  --animate-dialog-in: dialog-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-dialog-out: dialog-out 150ms ease-in forwards;
+  --animate-flash: flash 1.6s ease-out;
 
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  }
+  @keyframes exit {
+    to { opacity: 0; transform: translateY(4px) scale(0.98); }
+  }
   @keyframes sheet-in {
     from { transform: translateY(100%); }
-    to { transform: translateY(0); }
   }
   @keyframes sheet-out {
     to { transform: translateY(100%); }
   }
   @keyframes dialog-in {
-    from { opacity: 0; transform: translateY(8px) scale(0.98); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0; transform: scale(0.96); }
   }
   @keyframes dialog-out {
-    to { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 0; transform: scale(0.96); }
+  }
+  @keyframes flash {
+    from { background-color: var(--brand-soft); }
   }
   @keyframes fade-in {
     from { opacity: 0; }
@@ -65,52 +123,17 @@
   @keyframes fade-out {
     to { opacity: 0; }
   }
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: none; }
-  }
-  @keyframes pop {
-    0% { transform: scale(0.96); opacity: 0; }
-    60% { transform: scale(1.01); opacity: 1; }
-    100% { transform: scale(1); }
-  }
-  @keyframes flash {
-    0%, 30% { background-color: var(--color-accent-soft); }
-    100% { background-color: transparent; }
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-paper: #15110f;
-    --color-surface: #1d1815;
-    --color-surface-2: #27211d;
-    --color-line: #352d27;
-    --color-line-strong: #4a3f37;
-    --color-ink: #f4ede4;
-    --color-muted: #b0a498;
-    --color-faint: #857a6f;
-    --color-accent: #e39aac;
-    --color-accent-hover: #ecafbe;
-    --color-accent-press: #d1849a;
-    --color-accent-ink: #2a1219;
-    --color-accent-soft: #3a2129;
-    --color-gold: #cfae78;
-    --color-success: #8fd0aa;
-    --color-success-soft: #1d3127;
-    --color-danger: #f29b92;
-    --color-danger-soft: #3b1c19;
-    color-scheme: dark;
-  }
 }
 
 @layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
   html {
     -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-paper text-ink;
-    font-feature-settings: "cv11", "ss01";
+    @apply bg-background text-foreground;
   }
   button,
   a,
@@ -120,23 +143,6 @@
   [role="button"] {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
-  }
-  :focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-  }
-  input[type="range"] {
-    accent-color: var(--color-accent);
-  }
-  input[type="checkbox"] {
-    accent-color: var(--color-accent);
-  }
-  /* Cormorant defaults to old-style figures; counts and ranks read better as lining figures. */
-  .font-serif {
-    font-feature-settings: "lnum" 1;
-  }
-  ::selection {
-    background: var(--color-accent-soft);
   }
 }
 
