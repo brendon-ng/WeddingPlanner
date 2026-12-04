@@ -5,6 +5,9 @@ import { subApps } from "@/lib/sub-apps";
 export default function Home() {
   return (
     <div className="space-y-8">
+      <div className="rounded-xl bg-rose-600 px-5 py-4 text-center text-lg font-semibold text-white">
+        Preview build: if you can see this, Vercel PR previews work.
+      </div>
       <div className="space-y-2">
         <h1 className="font-serif text-4xl">Plan the wedding</h1>
         <p className="text-stone-600 dark:text-stone-400">Pick a tool to get started.</p>
