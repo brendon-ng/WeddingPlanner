@@ -11,6 +11,8 @@ import { Slider } from "@/components/ui/slider";
 import { cutoffFor, describeHeadcount, expectedAttendance, mergedOrder, normalisedShares } from "@/lib/guest-list/counting";
 import type { Plan, Settings } from "@/lib/guest-list/model";
 
+import { AnimatedNumber } from "@/components/ui/motion";
+
 import { PageHeader, haptic } from "./ui";
 
 /** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
@@ -64,7 +66,7 @@ export function VenueView({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
-                {at?.cumulative.seats ?? 0}
+                <AnimatedNumber value={at?.cumulative.seats ?? 0} />
                 <span className="ml-1.5 text-base font-normal tracking-normal text-muted-foreground">seats</span>
               </p>
               {at && (
@@ -132,11 +134,11 @@ export function VenueView({
           </form>
         </PageHeader>
         <div className="grid gap-3 md:grid-cols-2">
-          {sizes.map((size) => {
+          {sizes.map((size, i) => {
             const c = cutoffFor(order, size, decline);
             const fill = total && total.seats > 0 ? Math.min(1, c.seatsUsed / total.seats) : 0;
             return (
-              <Card key={size} className="animate-in space-y-4 p-5">
+              <Card key={size} className="animate-rise space-y-4 p-5" style={{ animationDelay: `${Math.min(i, 6) * 50}ms` }}>
                 <header className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-2xl font-semibold tracking-tight tabular-nums">

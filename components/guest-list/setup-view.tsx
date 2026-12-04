@@ -15,6 +15,8 @@ import { setLists, unrankAll, updateSettings } from "@/lib/guest-list/actions";
 import { type GuestListBucket, type KidsPolicy, METHOD_PRESETS, type Plan, emptyPlan, newId, normalizePlan } from "@/lib/guest-list/model";
 
 import { usePlanStore } from "./plan-store";
+import { AnimatedNumber } from "@/components/ui/motion";
+
 import { PageHeader } from "./ui";
 
 export function SetupView({ plan }: { plan: Plan }) {
@@ -175,7 +177,9 @@ export function SetupView({ plan }: { plan: Plan }) {
           <div className="p-5">
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-sm font-medium">Expected declines</p>
-              <p className="text-sm font-medium tabular-nums">{s.declinePercent}%</p>
+              <p className="text-sm font-medium tabular-nums">
+                <AnimatedNumber value={s.declinePercent} />%
+              </p>
             </div>
             <Slider
               min={0}

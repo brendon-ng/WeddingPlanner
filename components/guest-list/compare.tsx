@@ -34,18 +34,19 @@ export function HintPicker({
       onClose={onClose}
     >
       <div className="divide-y overflow-hidden rounded-lg border">
-        {START_HINTS.map((h) => (
+        {START_HINTS.map((h, i) => (
           <button
             key={h.value}
+            style={{ animationDelay: `${80 + i * 40}ms` }}
             onClick={() => {
               haptic();
               onPick(h.value);
             }}
-            className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted"
+            className="group flex min-h-12 w-full animate-rise items-center gap-3 px-4 py-3 text-left text-sm font-medium outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted"
           >
             <HintGlyph fraction={h.fraction} />
             <span className="flex-1">{h.label}</span>
-            <ChevronRight className="size-4 text-muted-foreground" />
+            <ChevronRight className="size-4 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-active:translate-x-1" />
           </button>
         ))}
       </div>
@@ -84,8 +85,8 @@ function PartyCard({
       aria-label={`Prefer: ${party.name}`}
       disabled={state !== "idle"}
       className={cn(
-        "group relative flex h-full w-full flex-col gap-4 rounded-xl border bg-card p-5 text-left shadow-xs outline-none transition-[transform,border-color,box-shadow,opacity] duration-200 hover:border-foreground/20 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.99] sm:min-h-56 sm:p-6",
-        state === "picked" && "border-foreground ring-1 ring-foreground",
+        "group relative flex h-full w-full flex-col gap-4 rounded-xl border bg-card p-5 text-left shadow-xs outline-none transition-[transform,border-color,box-shadow,opacity] duration-200 ease-spring hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] active:duration-75 sm:min-h-56 sm:p-6",
+        state === "picked" && "animate-pick border-foreground ring-1 ring-foreground",
         state === "other" && "scale-[0.98] opacity-40",
       )}
     >
@@ -171,7 +172,13 @@ export function CompareView({
           </span>
           <span className="flex gap-1" aria-hidden>
             {Array.from({ length: total }, (_, i) => (
-              <span key={i} className={cn("h-1 w-4 rounded-full transition-colors duration-300", i <= asked ? "bg-foreground" : "bg-border")} />
+              <span
+                key={i}
+                className={cn(
+                  "h-1 rounded-full transition-[width,background-color] duration-500 ease-spring",
+                  i === asked ? "w-6 bg-foreground" : i < asked ? "w-3 bg-foreground" : "w-3 bg-border",
+                )}
+              />
             ))}
           </span>
         </div>
@@ -184,12 +191,19 @@ export function CompareView({
         </h1>
       </div>
 
-      <div key={otherId} className="relative grid animate-in items-stretch gap-3 sm:grid-cols-2 sm:gap-4">
-        <PartyCard party={subject} plan={plan} state={stateFor("new")} onChoose={() => choose("new")} />
-        <div aria-hidden className="pointer-events-none relative z-10 -my-5 flex justify-center sm:absolute sm:inset-0 sm:my-0 sm:items-center">
-          <span className="grid size-8 place-items-center rounded-full border bg-background text-xs font-medium text-muted-foreground shadow-xs">or</span>
+      <div className="relative grid items-stretch gap-3 sm:grid-cols-2 sm:gap-4">
+        <div className="animate-rise sm:animate-from-left">
+          <PartyCard party={subject} plan={plan} state={stateFor("new")} onChoose={() => choose("new")} />
         </div>
-        <PartyCard party={other} plan={plan} state={stateFor("existing")} onChoose={() => choose("existing")} />
+        <div aria-hidden className="pointer-events-none relative z-10 -my-5 flex justify-center sm:absolute sm:inset-0 sm:my-0 sm:items-center">
+          <span key={otherId} className="grid size-8 animate-in place-items-center rounded-full border bg-background text-xs font-medium text-muted-foreground shadow-xs">
+            or
+          </span>
+        </div>
+        {/* Only the opponent changes between questions, so only it slides in. */}
+        <div key={otherId} className="animate-rise [animation-delay:40ms] sm:animate-from-right">
+          <PartyCard party={other} plan={plan} state={stateFor("existing")} onChoose={() => choose("existing")} />
+        </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2">

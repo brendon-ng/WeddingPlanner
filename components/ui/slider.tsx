@@ -15,7 +15,7 @@ export function Slider({ className, ...props }: React.ComponentProps<typeof Slid
         <SliderPrimitive.Range className="absolute h-full bg-primary" />
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
-        className="relative block size-5 shrink-0 rounded-full border border-primary bg-background shadow-sm outline-none transition-[box-shadow] after:absolute after:-inset-3 after:content-[''] hover:ring-4 hover:ring-ring/30 focus-visible:ring-4 focus-visible:ring-ring/50"
+        className="relative block size-5 shrink-0 rounded-full border border-primary bg-background shadow-sm outline-none after:absolute after:-inset-3 after:content-[''] transition-[box-shadow,transform] hover:ring-4 hover:ring-ring/30 focus-visible:ring-4 focus-visible:ring-ring/50 active:scale-110"
         aria-label={props["aria-label"]}
       />
     </SliderPrimitive.Root>

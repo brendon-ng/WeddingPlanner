@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { type MergedEntry, cutoffFor, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList } from "@/lib/guest-list/counting";
 import type { Plan } from "@/lib/guest-list/model";
 
+import { useFlip } from "@/components/ui/motion";
 import { PageHeader, SeatBadge } from "./ui";
 
 /**
@@ -22,6 +23,8 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
   const [view, setView] = useState<string>("overall");
   const [lineAt, setLineAt] = useState<string>(String(plan.settings.venueSizes[1] ?? plan.settings.venueSizes[0] ?? ""));
   const order = useMemo(() => mergedOrder(plan), [plan]);
+  const flipKey = order.map((e) => e.party.id).join() + "|" + lineAt + "|" + view;
+  const list = useFlip<HTMLOListElement>(flipKey);
   const capacity = Number.parseInt(lineAt, 10);
   const cut = Number.isFinite(capacity) && capacity > 0 ? cutoffFor(order, capacity, plan.settings.declinePercent) : null;
   const listName = (id: string) => plan.lists.find((l) => l.id === id)?.name ?? "";
@@ -82,7 +85,7 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
             </p>
           )}
           <Card className="overflow-hidden p-0">
-            <ol>
+            <ol ref={list}>
             {order.map((e, i) => (
               <Fragment key={e.party.id}>
                 {cut && cut.firstOut?.party.id === e.party.id && <CutLine label={`${capacity} seats`} />}
@@ -109,7 +112,7 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
 
 function CutLine({ label }: { label: string }) {
   return (
-    <li className="flex items-center gap-3 border-t border-brand/40 bg-brand-soft px-4 py-2" aria-label={`Cutoff: ${label}`}>
+    <li data-flip="cut" className="relative z-10 flex items-center gap-3 border-t border-brand/40 bg-brand-soft px-4 py-2" aria-label={`Cutoff: ${label}`}>
       <span className="h-px flex-1 bg-brand/50" aria-hidden />
       <span className="text-xs font-medium text-brand tabular-nums">Cutoff · {label}</span>
       <span className="h-px flex-1 bg-brand/50" aria-hidden />
@@ -118,7 +121,7 @@ function CutLine({ label }: { label: string }) {
 }
 
 const rowBtn =
-  "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-[background-color,opacity] duration-150 hover:bg-muted/50 focus-visible:bg-muted/50 active:bg-muted sm:gap-4 sm:px-5";
+  "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-[background-color,opacity,transform] duration-200 hover:bg-muted/50 focus-visible:bg-muted/50 active:scale-[0.99] active:bg-muted sm:gap-4 sm:px-5";
 const posCls = "w-6 shrink-0 text-right text-sm font-medium text-muted-foreground tabular-nums";
 
 function Row({
@@ -138,7 +141,7 @@ function Row({
 }) {
   const { party } = entry;
   return (
-    <li className={first ? "" : "border-t"}>
+    <li data-flip={party.id} className={cn("bg-card", !first && "border-t")}>
       <button onClick={() => onOpen(party.id)} className={cn(rowBtn, out && "opacity-45", flash && "animate-flash")}>
         <span className={posCls}>{entry.position}</span>
         <span className="min-w-0 flex-1">
@@ -159,6 +162,7 @@ function Row({
 /** One list's own ranking, with its running seat total and each party's overall position. */
 function ListRanking({ plan, listId, order, onOpen }: { plan: Plan; listId: string; order: MergedEntry[]; onOpen: (id: string) => void }) {
   const ranked = rankedForList(plan, listId);
+  const ref = useFlip<HTMLOListElement>(ranked.map((p) => p.id).join());
   const pos = new Map(order.map((e) => [e.party.id, e.position]));
   if (ranked.length === 0) return <Card className="p-6 text-center text-sm text-muted-foreground">No one ranked on this list yet.</Card>;
   const running = new Map<string, { n: number; seats: number; own: number }>();
@@ -169,11 +173,11 @@ function ListRanking({ plan, listId, order, onOpen }: { plan: Plan; listId: stri
   }, 0);
   return (
     <Card className="overflow-hidden p-0">
-      <ol>
+      <ol ref={ref}>
       {ranked.map((p, i) => {
         const r = running.get(p.id)!;
         return (
-          <li key={p.id} className={i === 0 ? "" : "border-t"}>
+          <li key={p.id} data-flip={p.id} className={cn("bg-card", i !== 0 && "border-t")}>
             <button onClick={() => onOpen(p.id)} className={rowBtn}>
               <span className={posCls}>{r.n}</span>
               <span className="min-w-0 flex-1">
