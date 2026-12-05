@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { addParty, deleteParty, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
 import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
 import { type Party, type Plan } from "@/lib/guest-list/model";
-import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, startPlacement, undo } from "@/lib/guest-list/placement";
+import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, skip, startPlacement, undo } from "@/lib/guest-list/placement";
 import { samplePlan } from "@/lib/guest-list/sample";
 
 import { AccountButton, AccountLayer } from "./account";
@@ -202,7 +202,8 @@ function RankerApp() {
                 placement={placement}
                 onAnswer={onAnswer}
                 onUndo={() => setPlacement(undo(placement))}
-                onSkip={() => setPlacement(null)}
+                onSkip={() => setPlacement(skip(placement))}
+                onLater={() => setPlacement(null)}
               />
             ) : plan.parties.length === 0 ? (
               <Welcome onAdd={() => setForm({ party: null, added: [] })} onImport={() => setImporting(true)} onSample={() => replace(samplePlan())} />

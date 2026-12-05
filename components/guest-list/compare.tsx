@@ -1,13 +1,13 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, Equal, Undo2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Equal, SkipForward, Undo2 } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { partyHeadcount } from "@/lib/guest-list/counting";
 import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
-import { type Answer, type Placement, START_HINTS, type StartHint, opponentId, questionsLeft } from "@/lib/guest-list/placement";
+import { type Answer, type Placement, START_HINTS, type StartHint, answered, canSkip, isRevisit, opponentId, questionsLeft } from "@/lib/guest-list/placement";
 import { cn } from "@/lib/utils";
 
 import { Modal, SeatBadge, haptic } from "./ui";
@@ -74,7 +74,7 @@ function PartyCard({
 }: {
   party: Party;
   plan: Plan;
-  state: "idle" | "picked" | "other";
+  state: "idle" | "picked" | "other" | "leaving";
   onChoose: () => void;
 }) {
   const h = partyHeadcount(party, plan.settings);
@@ -88,6 +88,7 @@ function PartyCard({
         "group relative flex h-full w-full flex-col gap-4 rounded-xl border bg-card p-5 text-left shadow-xs outline-none transition-[transform,border-color,box-shadow,opacity] duration-200 ease-spring hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 active:translate-y-0 active:scale-[0.98] active:duration-75 sm:min-h-56 sm:p-6",
         state === "picked" && "animate-pick border-foreground ring-1 ring-foreground",
         state === "other" && "scale-[0.98] opacity-40",
+        state === "leaving" && "translate-y-1 scale-[0.96] opacity-0 sm:translate-x-3 sm:translate-y-0",
       )}
     >
       <div className="flex items-start justify-between gap-3">
@@ -130,21 +131,27 @@ export function CompareView({
   onAnswer,
   onUndo,
   onSkip,
+  onLater,
 }: {
   plan: Plan;
   placement: Placement;
   onAnswer: (a: Answer) => void;
   onUndo: () => void;
+  /** Swap this opponent for someone else nearby in the list. */
   onSkip: () => void;
+  /** Stop placing this party for now. */
+  onLater: () => void;
 }) {
-  const [picked, setPicked] = useState<Answer | null>(null);
+  const [picked, setPicked] = useState<Answer | "skip" | null>(null);
   const byId = new Map(plan.parties.map((p) => [p.id, p]));
   const subject = byId.get(placement.partyId);
   const otherId = opponentId(placement);
   const other = otherId ? byId.get(otherId) : null;
   if (!subject || !other) return null;
   const left = questionsLeft(placement);
-  const asked = placement.history.length;
+  const asked = answered(placement);
+  const skippable = canSkip(placement);
+  const revisit = isRevisit(placement);
   const total = asked + left;
 
   // Show the choice land for a beat before the next pair comes in.
@@ -158,12 +165,26 @@ export function CompareView({
     }, 240);
   };
 
-  const stateFor = (a: "new" | "existing") => (picked === null ? "idle" : picked === a ? "picked" : picked === "tie" ? "idle" : "other");
+  // Let the skipped party slip out before the next one comes in.
+  const skip = () => {
+    if (picked || !skippable) return;
+    haptic(5);
+    setPicked("skip");
+    setTimeout(() => {
+      setPicked(null);
+      onSkip();
+    }, 160);
+  };
+
+  const stateFor = (a: "new" | "existing") => {
+    if (picked === "skip") return a === "existing" ? "leaving" : "idle";
+    return picked === null || picked === "tie" ? "idle" : picked === a ? "picked" : "other";
+  };
 
   return (
     <section aria-labelledby="compare-q" className="mx-auto max-w-3xl">
       <div className="mb-6 flex items-center justify-between gap-3">
-        <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" onClick={onSkip}>
+        <Button variant="ghost" size="sm" className="-ml-2.5 text-muted-foreground" onClick={onLater}>
           <ChevronLeft /> Later
         </Button>
         <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
@@ -206,12 +227,32 @@ export function CompareView({
         </div>
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+      {revisit && (
+        <p key={`revisit-${otherId}`} className="mt-4 animate-in text-center text-sm text-balance text-muted-foreground">
+          You skipped {other.name} earlier, but they&apos;re the only one left to compare with.
+        </p>
+      )}
+
+      <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <Button
+          variant="ghost"
+          className="justify-self-start text-muted-foreground"
+          onClick={onUndo}
+          disabled={placement.history.length === 0 || picked !== null}
+        >
+          <Undo2 /> Undo
+        </Button>
         <Button variant="outline" onClick={() => choose("tie")} disabled={picked !== null}>
           <Equal /> Too close to call
         </Button>
-        <Button variant="ghost" onClick={onUndo} disabled={asked === 0 || picked !== null}>
-          <Undo2 /> Undo
+        <Button
+          variant="ghost"
+          className="justify-self-end text-muted-foreground"
+          onClick={skip}
+          disabled={!skippable || picked !== null}
+          aria-label={skippable ? `Skip ${other.name} and compare with someone else` : "Skip (no one else left to compare with)"}
+        >
+          Skip <SkipForward />
         </Button>
       </div>
     </section>
