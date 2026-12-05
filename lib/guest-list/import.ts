@@ -9,7 +9,23 @@
  * person ("Priya Shah") or a party ("Joe & Jane Smith +1", "The Nguyens (3)").
  * Whatever had to be guessed is flagged so the preview can show it.
  */
-import { type AgeClass, type Guest, type GuestListBucket, type Party, type Plan, newId, repairRanks } from "./model";
+import {
+  type AgeClass,
+  type Guest,
+  type GuestListBucket,
+  type Party,
+  type Plan,
+  type Settings,
+  type TagKind,
+  listIdFor,
+  newId,
+  normalizePlan,
+  optionLabel,
+  partnerNames,
+  repairRanks,
+  tagLabel,
+  tagOptions,
+} from "./model";
 
 /** How to read a line of plain text: decide per line, always one person, or always a party. */
 export type LineMode = "auto" | "person" | "party";
@@ -23,6 +39,13 @@ export type DraftParty = {
   /** List name as written in the file. */
   list?: string;
   note?: string;
+  /** "Whose guest" as written in the file ("Alex", "Sam's parents", "both"). */
+  whoseText?: string;
+  /** Relationship as written in the file ("Friend", "cousin", "college roommate"). */
+  relationText?: string;
+  /** Tag choice ids, once matched against the plan by `resolveDrafts`. */
+  whose?: string;
+  relation?: string;
   /** The size wasn't given and was guessed. */
   guessed?: boolean;
   /** Built from free text, so the person-or-party choice changes it. */
@@ -93,6 +116,8 @@ type Field =
   | "child"
   | "plusOne"
   | "list"
+  | "whose"
+  | "relation"
   | "note"
   | "address"
   | "rank";
@@ -112,8 +137,12 @@ const ALIASES: Record<Field, string[]> = {
   age: ["age", "agegroup", "ageclass", "agerange", "agecategory", "guesttype", "type", "adultchild", "adultorchild", "adult/child"],
   child: ["child", "ischild", "kid", "minor", "child?", "kid?", "under18"],
   plusOne: ["plusone", "plus1", "+1", "plusones", "plusoneallowed", "allowplusone", "hasplusone", "bringingaguest", "withguest", "andguest", "guestallowed", "+1allowed", "plusone?", "+1?"],
-  list: ["list", "side", "bucket", "category", "guestlist", "whoseguest", "whose", "listname", "circle"],
-  note: ["note", "notes", "comment", "comments", "relationship", "relation", "howweknowthem", "howdoweknowthem", "memo", "details"],
+  list: ["list", "bucket", "category", "guestlist", "listname", "circle"],
+  // Earlier versions read these two as the list. A value that doesn't match a tag choice still becomes the list.
+  whose: ["whose", "whoseguest", "side", "guestof", "invitedby", "whoseside", "whoseguestisthis"],
+  // Earlier versions read these as the note. A value that isn't a relationship still goes in the note.
+  relation: ["relationship", "relation", "relationshiptype", "relationtype", "connection"],
+  note: ["note", "notes", "comment", "comments", "howweknowthem", "howdoweknowthem", "memo", "details"],
   address: ["address", "address1", "addressline1", "street", "streetaddress", "mailingaddress", "homeaddress", "fulladdress"],
   rank: ["rank", "ranking", "priority", "tier", "order", "mustinvite", "alist"],
 };
@@ -462,6 +491,10 @@ function applyExtras(p: DraftParty, f: Rec["fields"], notes: string[]) {
   }
   const list = str(f.list ?? null);
   if (list) p.list = list;
+  const whose = str(f.whose ?? null);
+  if (whose) p.whoseText = whose;
+  const relation = str(f.relation ?? null);
+  if (relation) p.relationText = relation;
   const note = str(f.note ?? null);
   if (note) p.note = p.note ? `${p.note}; ${note}` : note;
 }
@@ -524,6 +557,8 @@ function fromRecords(recs: Rec[], mode: LineMode, notes: string[]): DraftParty[]
         if (size !== undefined) extras.size = Math.max(size, int(extras.size ?? null) ?? 0);
         for (const f of ["adults", "teens", "kids", "infants"] as const) if (int(r.fields[f] ?? null) !== undefined) extras[f] = Math.max(int(r.fields[f] ?? null)!, int(extras[f] ?? null) ?? 0);
         if (!extras.list && str(r.fields.list ?? null)) extras.list = r.fields.list;
+        if (!extras.whose && str(r.fields.whose ?? null)) extras.whose = r.fields.whose;
+        if (!extras.relation && str(r.fields.relation ?? null)) extras.relation = r.fields.relation;
         const note = str(r.fields.note ?? null);
         if (note && !str(extras.note ?? null).includes(note)) extras.note = [str(extras.note ?? null), note].filter(Boolean).join("; ");
       }
@@ -710,6 +745,8 @@ function parseJson(text: string, mode: LineMode): ParsedImport {
   // A full backup from this app: keep each party's guests exactly, drop the rankings.
   if (data && typeof data === "object" && !Array.isArray(data) && Array.isArray(data.parties) && Array.isArray(data.lists) && data.ranks) {
     const listName = new Map((data.lists as { id?: string; name?: string }[]).map((l) => [l.id, l.name]));
+    // Tags travel by their label, since a custom choice's id only means something in its own list.
+    const backupSettings = normalizePlan(data).settings;
     const parties = (data.parties as unknown as Party[]).flatMap((p, i): DraftParty[] =>
       p && Array.isArray(p.guests) && p.guests.length
         ? [
@@ -719,6 +756,8 @@ function parseJson(text: string, mode: LineMode): ParsedImport {
               guests: p.guests.map((g) => ({ name: String(g.name || "Guest"), age: parseAge(g.age) ?? "adult", plusOne: !!g.plusOne })),
               list: listName.get(p.listId),
               note: p.note,
+              whoseText: tagLabel(backupSettings, "whose", p.whose) ?? undefined,
+              relationText: tagLabel(backupSettings, "relation", p.relation) ?? undefined,
               where: `party ${i + 1}`,
             },
           ]
@@ -810,6 +849,95 @@ export function checkDrafts(drafts: DraftParty[], plan: Plan): Map<string, Draft
   return out;
 }
 
+/* ---------- Tags ---------- */
+
+const RELATION_WORDS: Record<string, string[]> = {
+  family: ["family", "relative", "relatives", "cousin", "cousins", "aunt", "uncle", "niece", "nephew", "grandma", "grandpa", "grandmother", "grandfather", "grandparent", "grandparents", "sister", "brother", "sibling", "siblings", "in law", "in laws", "mom", "dad", "mother", "father", "parents"],
+  friend: ["friend", "friends", "close friend", "close friends", "bff"],
+  "family-friend": ["family friend", "family friends", "friend of the family", "friends of the family", "parents friend", "parents friends"],
+  coworker: ["coworker", "coworkers", "co worker", "co workers", "colleague", "colleagues", "work", "work friend", "work friends", "boss"],
+  other: ["other"],
+};
+
+/**
+ * Matches a tag as written in a file to one of the plan's choices: by its
+ * label, or by a common way of saying it ("mutual", "Alex's family",
+ * "cousin"). Returns the choice id and whether the text said more than the
+ * label (worth keeping as a note).
+ */
+export function matchTag(s: Settings, kind: TagKind, text: string | undefined): { id: string; exact: boolean } | null {
+  const t = normName(text ?? "");
+  if (!t) return null;
+  const options = tagOptions(s, kind);
+  const byLabel = options.find((o) => normName(optionLabel(s, o)) === t);
+  if (byLabel) return { id: byLabel.id, exact: true };
+  const has = (id: string) => options.some((o) => o.id === id);
+  const hit = (id: string) => (has(id) ? { id, exact: false } : null);
+  if (kind === "relation") {
+    for (const [id, words] of Object.entries(RELATION_WORDS)) if (words.includes(t)) return hit(id);
+    return null;
+  }
+  const [a, b] = partnerNames(s).map(normName);
+  const names: [string, string][] = [
+    [a, "p1"],
+    [b, "p2"],
+    ["partner 1", "p1"],
+    ["partner 2", "p2"],
+    ["p1", "p1"],
+    ["p2", "p2"],
+  ];
+  for (const [n, id] of names) {
+    if (t === n || t === `${n} s side` || t === `${n} s friends` || t === `${n} s guests` || t === `${n} s`) return hit(id);
+    if (new RegExp(`^${n} s (parents|family|mom|dad|mother|father|folks|parents guests|family s guests)$`).test(t)) return hit(`${id}-parents`);
+  }
+  if (["both", "mutual", "shared", "ours", "us", "couple", "both of us", "joint", "our friends", "mutual friends"].includes(t)) return hit("both");
+  if (t === "other") return hit("other");
+  return null;
+}
+
+/**
+ * Matches each draft's tags against the plan. A whose-guest value that matches
+ * no choice can be matched by hand (`mapped`); one that names a list on the
+ * plan also sends the party to that list, as a "side" column always did. A relationship that isn't
+ * a choice stays in the note, as it always did. When lists follow a tag, the
+ * file's list names only hint at tags.
+ */
+export function resolveDrafts(
+  drafts: DraftParty[],
+  plan: Plan,
+  opts: { mapped?: Record<string, string>; fill?: { whose?: string; relation?: string } } = {},
+): DraftParty[] {
+  const s = plan.settings;
+  return drafts.map((d) => {
+    const whoseHit = matchTag(s, "whose", d.whoseText);
+    const mappedWhose = d.whoseText ? opts.mapped?.[normName(d.whoseText)] : undefined;
+    const relHit = matchTag(s, "relation", d.relationText);
+    const fromList = (kind: TagKind) => matchTag(s, kind, d.list)?.id;
+    const whose = whoseHit?.id ?? mappedWhose ?? fromList("whose") ?? opts.fill?.whose;
+    const relation = relHit?.id ?? fromList("relation") ?? opts.fill?.relation;
+    const keepNote = d.relationText && !relHit?.exact ? d.relationText : undefined;
+    const note = [d.note, keepNote].filter((n, i, all) => n && all.indexOf(n) === i).join("; ") || undefined;
+    // A side that names one of the plan's lists (kept by hand) still sends the party there.
+    const sideList = d.whoseText && plan.lists.some((l) => normName(l.name) === normName(d.whoseText!)) ? d.whoseText : undefined;
+    let list = d.list ?? sideList;
+    if (s.splitBy !== "custom") list = undefined;
+    return { ...d, list, note, whose, relation };
+  });
+}
+
+/** Whose-guest values in the drafts that match no choice, with how many parties say each. */
+export function unmatchedWhose(drafts: DraftParty[], plan: Plan): { text: string; count: number }[] {
+  const out = new Map<string, { text: string; count: number }>();
+  for (const d of drafts) {
+    if (!d.whoseText || matchTag(plan.settings, "whose", d.whoseText)) continue;
+    const k = normName(d.whoseText);
+    const row = out.get(k) ?? { text: d.whoseText, count: 0 };
+    row.count++;
+    out.set(k, row);
+  }
+  return [...out.values()];
+}
+
 /** List names in the drafts that don't match a list on the plan (case and spacing ignored). */
 export function newListNames(drafts: DraftParty[], plan: Plan): string[] {
   const have = new Set(plan.lists.map((l) => normName(l.name)));
@@ -824,7 +952,7 @@ function isFreshPlan(plan: Plan): boolean {
 }
 
 /**
- * Adds the drafts to the plan as new, unranked parties. Lists named in the file
+ * Adds the drafts (after `resolveDrafts`) to the plan as new, unranked parties. Lists named in the file
  * are matched by name; unknown ones are created (with `createLists`) or the
  * party goes to `fallbackListId`. A brand-new plan's starting list is replaced
  * when every party names its own list, so no empty list is left behind.
@@ -842,13 +970,16 @@ export function applyImport(plan: Plan, drafts: DraftParty[], opts: { createList
   const fallback = lists.some((l) => l.id === opts.fallbackListId) ? opts.fallbackListId : lists[0].id;
   const parties: Party[] = drafts.map((d) => {
     const guests: Guest[] = d.guests.map((g) => ({ id: newId(), name: g.name || "Guest", age: g.age, plusOne: g.plusOne }));
-    return {
+    const party: Party = {
       id: newId(),
       name: d.name.trim() || nameFromGuests(d.guests),
       listId: (d.list && byName.get(normName(d.list))) || fallback,
       guests,
       ...(d.note ? { note: d.note } : {}),
+      ...(d.whose ? { whose: d.whose } : {}),
+      ...(d.relation ? { relation: d.relation } : {}),
     };
+    return { ...party, listId: listIdFor({ lists, settings: plan.settings }, party) };
   });
   const next = repairRanks({ ...plan, lists, parties: [...plan.parties, ...parties] });
   return { plan: next, added: parties.length };

@@ -7,6 +7,10 @@
  * never narrows the range up front, so a wrong guess costs at most one extra
  * question and can't trap a party in the wrong part of the list.
  *
+ * Orders the couple already decided (a list's old ranking, kept when lists
+ * are combined) can narrow the starting range: that's their own earlier
+ * answers, not a guess.
+ *
  * Skip swaps the current opponent for the nearest other party still in the
  * range, without narrowing it, so the party still lands exactly where the
  * answers put it.
@@ -37,12 +41,17 @@ export const START_HINTS: { value: StartHint; label: string; fraction: number | 
   { value: "unsure", label: "Not sure", fraction: null },
 ];
 
-export function startPlacement(partyId: string, ranked: string[], hint: StartHint = "unsure"): Placement {
+export function startPlacement(
+  partyId: string,
+  ranked: string[],
+  hint: StartHint = "unsure",
+  bounds?: (others: string[]) => { lo: number; hi: number },
+): Placement {
   const others = ranked.filter((id) => id !== partyId);
+  const { lo, hi } = bounds?.(others) ?? { lo: 0, hi: others.length };
   const fraction = START_HINTS.find((h) => h.value === hint)?.fraction ?? null;
-  const firstPivot =
-    fraction === null || others.length === 0 ? null : Math.min(others.length - 1, Math.max(0, Math.round(fraction * (others.length - 1))));
-  return { partyId, ranked: others, lo: 0, hi: others.length, firstPivot, skipped: [], history: [] };
+  const firstPivot = fraction === null || hi <= lo ? null : Math.min(hi - 1, Math.max(lo, lo + Math.round(fraction * (hi - lo - 1))));
+  return { partyId, ranked: others, lo, hi, firstPivot, skipped: [], history: [] };
 }
 
 export function isDone(p: Placement): boolean {

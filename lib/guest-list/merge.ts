@@ -39,6 +39,8 @@ export function mergePlans(base: Plan, mine: Plan, theirs: Plan): Plan {
     // A party whose list was removed on the other side falls back to the first list, unplaced.
     parties: parties.map((p) => (listIds.has(p.listId) ? p : { ...p, listId: safeLists[0].id })),
     ranks,
+    // Orders kept from combined lists: this device's if it changed them, else the server's.
+    ...((same(mine.known, base.known) ? theirs.known : mine.known) ? { known: same(mine.known, base.known) ? theirs.known : mine.known } : {}),
     settings,
     updatedAt: Math.max(mine.updatedAt, theirs.updatedAt),
   });

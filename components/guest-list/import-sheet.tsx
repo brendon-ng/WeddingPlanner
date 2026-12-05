@@ -24,9 +24,12 @@ import {
   normName,
   parseGuestList,
   resize,
+  resolveDrafts,
+  unmatchedWhose,
 } from "@/lib/guest-list/import";
 import { CSV_EXAMPLE, aiPrompt, downloadText } from "@/lib/guest-list/import-format";
-import { type Plan } from "@/lib/guest-list/model";
+import { Chips } from "@/components/ui/chips";
+import { type Plan, TAG_KINDS, type TagKind, listIdFor, optionLabel, tagLabel, tagOptions } from "@/lib/guest-list/model";
 
 import { Modal, haptic } from "./ui";
 
@@ -48,6 +51,10 @@ export function ImportSheet({ plan, onClose, onImport }: { plan: Plan; onClose: 
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [createLists, setCreateLists] = useState(true);
   const [fallbackListId, setFallbackListId] = useState(plan.lists[0].id);
+  /** Whose-guest values from the file that match no choice, mapped by hand (normalised text → choice id). */
+  const [mapped, setMapped] = useState<Record<string, string>>({});
+  /** Tags for every party the file didn't tag. */
+  const [fill, setFill] = useState<Fill>({});
 
   const result = useMemo((): { parsed: ParsedImport } | { error: string } | null => {
     if (!source) return null;
@@ -64,6 +71,8 @@ export function ImportSheet({ plan, onClose, onImport }: { plan: Plan; onClose: 
     setFileError(null);
     setSizes({});
     setPicked({});
+    setMapped({});
+    setFill({});
     setModeState("auto");
     setSource(s);
   };
@@ -93,7 +102,7 @@ export function ImportSheet({ plan, onClose, onImport }: { plan: Plan; onClose: 
     setFileError(null);
   };
 
-  const preview = usePreview(plan, parsed, sizes, picked);
+  const preview = usePreview(plan, parsed, sizes, picked, mapped, fill);
   const body = useRef<HTMLDivElement>(null);
   const step = parsed && source ? "preview" : "choose";
   useEffect(() => {
@@ -162,6 +171,10 @@ export function ImportSheet({ plan, onClose, onImport }: { plan: Plan; onClose: 
             setCreateLists={setCreateLists}
             fallbackListId={fallbackListId}
             setFallbackListId={setFallbackListId}
+            mapped={mapped}
+            setMapped={setMapped}
+            fill={fill}
+            setFill={setFill}
           />
         ) : (
           <ChooseBody
@@ -200,7 +213,12 @@ function ChooseBody({
   const [copied, setCopied] = useState(false);
 
   const copyPrompt = async () => {
-    const text = aiPrompt(plan.lists.map((l) => l.name));
+    const s = plan.settings;
+    const text = aiPrompt({
+      lists: s.splitBy === "custom" ? plan.lists.map((l) => l.name) : [],
+      whose: s.whose.map((o) => optionLabel(s, o)),
+      relations: s.relations.map((o) => optionLabel(s, o)),
+    });
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -319,8 +337,12 @@ function ChooseBody({
 
 /* ---------- Step 2: preview and confirm ---------- */
 
+type Fill = { whose?: string; relation?: string };
+
 type PreviewState = {
   drafts: DraftParty[];
+  /** Parties the file left without each tag (before "for the rest" fills them). */
+  untagged: Record<TagKind, number>;
   checks: Map<string, DraftCheck>;
   chosen: DraftParty[];
   isPicked: (d: DraftParty) => boolean;
@@ -332,14 +354,19 @@ function usePreview(
   parsed: ParsedImport | null,
   sizes: Record<string, number>,
   picked: Record<string, boolean>,
+  mapped: Record<string, string>,
+  fill: Fill,
 ): PreviewState | null {
   return useMemo(() => {
     if (!parsed) return null;
-    const drafts = parsed.parties.map((p): DraftParty => (sizes[p.key] ? { ...p, guests: resize(p.guests, sizes[p.key]), guessed: false } : p));
+    const sized = parsed.parties.map((p): DraftParty => (sizes[p.key] ? { ...p, guests: resize(p.guests, sizes[p.key]), guessed: false } : p));
+    const bare = resolveDrafts(sized, plan, { mapped });
+    const untagged = { whose: bare.filter((d) => !d.whose).length, relation: bare.filter((d) => !d.relation).length };
+    const drafts = resolveDrafts(sized, plan, { mapped, fill });
     const checks = checkDrafts(drafts, plan);
     const isPicked = (d: DraftParty) => picked[d.key] ?? !(checks.get(d.key)?.existing || checks.get(d.key)?.repeat);
-    return { drafts, checks, chosen: drafts.filter(isPicked), isPicked };
-  }, [plan, parsed, sizes, picked]);
+    return { drafts, untagged, checks, chosen: drafts.filter(isPicked), isPicked };
+  }, [plan, parsed, sizes, picked, mapped, fill]);
 }
 
 function PreviewBody({
@@ -354,6 +381,10 @@ function PreviewBody({
   setCreateLists,
   fallbackListId,
   setFallbackListId,
+  mapped,
+  setMapped,
+  fill,
+  setFill,
 }: {
   plan: Plan;
   parsed: ParsedImport;
@@ -366,18 +397,26 @@ function PreviewBody({
   setCreateLists: (v: boolean) => void;
   fallbackListId: string;
   setFallbackListId: (v: string) => void;
+  mapped: Record<string, string>;
+  setMapped: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  fill: Fill;
+  setFill: React.Dispatch<React.SetStateAction<Fill>>;
 }) {
-  const { drafts, checks, chosen, isPicked } = preview;
+  const { drafts, checks, chosen, isPicked, untagged } = preview;
+  const unmatched = unmatchedWhose(parsed.parties, plan);
+  const whoseChoices = tagOptions(plan.settings, "whose").map((o) => ({ value: o.id, label: optionLabel(plan.settings, o) }));
   const people = chosen.reduce((n, d) => n + d.guests.length, 0);
   const newLists = newListNames(drafts, plan);
   const knownLists = new Map(plan.lists.map((l) => [normName(l.name), l.name]));
   const guessed = drafts.filter((d) => d.guessed).length;
   const dupes = drafts.filter((d) => checks.get(d.key)?.existing || checks.get(d.key)?.repeat).length;
   const textual = drafts.some((d) => d.fromText);
-  const needsFallback = plan.lists.length > 1 && drafts.some((d) => !d.list || (!createLists && !knownLists.has(normName(d.list))));
+  const split = plan.settings.splitBy !== "custom";
+  const needsFallback = !split && plan.lists.length > 1 && drafts.some((d) => !d.list || (!createLists && !knownLists.has(normName(d.list))));
   const allOn = chosen.length === drafts.length;
 
   const listLabel = (d: DraftParty) => {
+    if (split) return plan.lists.find((l) => l.id === listIdFor(plan, { id: "", name: "", listId: "", guests: [], whose: d.whose, relation: d.relation }))?.name;
     if (d.list && knownLists.has(normName(d.list))) return knownLists.get(normName(d.list));
     if (d.list && createLists) return d.list;
     return plan.lists.length > 1 || newLists.length ? plan.lists.find((l) => l.id === fallbackListId)?.name : null;
@@ -424,6 +463,50 @@ function PreviewBody({
                   ? "Every line is one guest, and becomes a party of one."
                   : "Every line is a household. Names joined with & are split; unknown sizes are guessed."}
             </p>
+          </div>
+        )}
+
+        {(unmatched.length > 0 || untagged.whose > 0 || untagged.relation > 0) && (
+          <div className="divide-y rounded-lg border">
+            {unmatched.map((u) => (
+              <div key={u.text} className="space-y-2 p-3">
+                <p className="text-sm">
+                  <span className="font-medium">Whose guest is “{u.text}”?</span>{" "}
+                  <span className="text-muted-foreground">
+                    {u.count} {u.count === 1 ? "party" : "parties"}
+                  </span>
+                </p>
+                <Chips
+                  aria-label={`Whose guest “${u.text}” means`}
+                  value={mapped[normName(u.text)]}
+                  onChange={(v) =>
+                    setMapped((m) => {
+                      const next = { ...m };
+                      if (v) next[normName(u.text)] = v;
+                      else delete next[normName(u.text)];
+                      return next;
+                    })
+                  }
+                  options={whoseChoices}
+                />
+              </div>
+            ))}
+            {TAG_KINDS.filter((k) => untagged[k.kind] > 0).map((k) => (
+              <div key={k.kind} className="space-y-2 p-3">
+                <p className="text-sm">
+                  <span className="font-medium">{k.label} for the rest</span>{" "}
+                  <span className="text-muted-foreground">
+                    {untagged[k.kind]} {untagged[k.kind] === 1 ? "party" : "parties"} without one · optional
+                  </span>
+                </p>
+                <Chips
+                  aria-label={`${k.label} for parties without one`}
+                  value={fill[k.kind]}
+                  onChange={(v) => setFill((f) => ({ ...f, [k.kind]: v }))}
+                  options={tagOptions(plan.settings, k.kind).map((o) => ({ value: o.id, label: optionLabel(plan.settings, o) }))}
+                />
+              </div>
+            ))}
           </div>
         )}
 
@@ -477,6 +560,7 @@ function PreviewBody({
                 index={i}
                 on={isPicked(d)}
                 list={listLabel(d)}
+                tags={TAG_KINDS.map((k) => tagLabel(plan.settings, k.kind, k.kind === "whose" ? d.whose : d.relation))}
                 check={checks.get(d.key)}
                 onToggle={(v) => setPicked((p) => ({ ...p, [d.key]: v }))}
                 onSize={(n) => setSizes((s) => ({ ...s, [d.key]: n }))}
@@ -503,6 +587,7 @@ function DraftRow({
   index,
   on,
   list,
+  tags,
   check,
   onToggle,
   onSize,
@@ -511,6 +596,7 @@ function DraftRow({
   index: number;
   on: boolean;
   list: string | null | undefined;
+  tags: (string | null)[];
   check: DraftCheck | undefined;
   onToggle: (v: boolean) => void;
   onSize: (n: number) => void;
@@ -536,6 +622,11 @@ function DraftRow({
           {check?.existing && <Badge variant="outline">Already on your list</Badge>}
           {check?.repeat && <Badge variant="outline">Repeated</Badge>}
           {list && <Badge variant="secondary">{list}</Badge>}
+          {tags.map((t) => t && t !== list && (
+            <Badge key={t} variant="outline">
+              {t}
+            </Badge>
+          ))}
         </label>
         <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">
           {d.guests.map((g, i) => (

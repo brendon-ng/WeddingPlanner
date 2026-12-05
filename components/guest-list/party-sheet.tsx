@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type MergedEntry, describeHeadcount, expectedAttendance, partyHeadcount } from "@/lib/guest-list/counting";
-import { AGE_CLASSES, type Party, type Plan } from "@/lib/guest-list/model";
+import { AGE_CLASSES, type Party, type Plan, tagLabel } from "@/lib/guest-list/model";
 
 import { AnimatedNumber } from "@/components/ui/motion";
 
@@ -37,6 +37,8 @@ export function PartySheet({
   const decline = plan.settings.declinePercent;
   const listIds = plan.ranks[party.listId] ?? [];
   const listPos = listIds.indexOf(party.id);
+  const whose = tagLabel(plan.settings, "whose", party.whose);
+  const relation = tagLabel(plan.settings, "relation", party.relation);
   return (
     <Modal
       title={party.name}
@@ -44,6 +46,8 @@ export function PartySheet({
         <span className="flex flex-wrap items-center gap-1.5">
           <SeatBadge seats={h.seats} />
           {list && <Badge variant="outline">{list}</Badge>}
+          {whose && whose !== list && <Badge variant="outline">{whose}</Badge>}
+          {relation && relation !== list && <Badge variant="outline">{relation}</Badge>}
           {!ranked && <Badge variant="outline">Not placed yet</Badge>}
         </span>
       }
