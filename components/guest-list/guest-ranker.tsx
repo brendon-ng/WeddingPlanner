@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-import { addParty, deleteParty, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
+import { addParty, deleteParty, knownBounds, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
 import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
 import { type Party, type Plan } from "@/lib/guest-list/model";
 import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, skip, startPlacement, undo } from "@/lib/guest-list/placement";
@@ -101,7 +101,7 @@ function RankerApp() {
   const begin = useCallback(
     (party: Party, hint: StartHint) => {
       if (!plan) return;
-      const pl = startPlacement(party.id, plan.ranks[party.listId] ?? [], hint);
+      const pl = startPlacement(party.id, plan.ranks[party.listId] ?? [], hint, (others) => knownBounds(plan, party.id, others));
       setHintFor(null);
       setSheet(null);
       setTabState("rank");
@@ -134,7 +134,12 @@ function RankerApp() {
   const byId = new Map(plan.parties.map((p) => [p.id, p]));
   const sheetParty = sheet ? byId.get(sheet) : undefined;
   const hintParty = hintFor ? byId.get(hintFor) : undefined;
-  const rankedOthers = (party: Party) => (plan.ranks[party.listId] ?? []).filter((id) => id !== party.id).length;
+  /** How many ranked parties this one could land among, after any order already decided. */
+  const rankedOthers = (party: Party) => {
+    const others = (plan.ranks[party.listId] ?? []).filter((id) => id !== party.id);
+    const { lo, hi } = knownBounds(plan, party.id, others);
+    return hi - lo;
+  };
   /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
   const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
   const toastEntry = toast && !toast.batch ? order.find((e) => e.party.id === toast.id) : undefined;

@@ -1,4 +1,4 @@
-import { type Guest, type Party, type Plan, type Settings, rankedIds } from "./model";
+import { type Guest, type Party, type Plan, type Settings, type TagKind, optionLabel, rankedIds, tagOptions } from "./model";
 
 /** Whether this guest is invited at all under the current kids and plus-one rules. */
 export function isInvited(guest: Guest, s: Settings): boolean {
@@ -189,4 +189,31 @@ export function describeHeadcount(h: Headcount): string {
   if (h.children) parts.push(`${h.children} child${h.children === 1 ? "" : "ren"}`);
   if (h.infants) parts.push(`${h.infants} infant${h.infants === 1 ? "" : "s"}`);
   return parts.join(", ");
+}
+
+export type BreakdownRow = {
+  /** Tag option id, or null for parties without this tag. */
+  id: string | null;
+  label: string;
+  seats: number;
+  parties: number;
+};
+
+/**
+ * Seats by tag for a set of parties (usually everyone above a line), in the
+ * order the choices are listed, with untagged parties last. Rows with no seats
+ * are left out.
+ */
+export function breakdownBy(entries: { party: Party; headcount: Headcount }[], s: Settings, kind: TagKind): BreakdownRow[] {
+  const options = tagOptions(s, kind);
+  const rows = new Map<string | null, BreakdownRow>();
+  for (const o of options) rows.set(o.id, { id: o.id, label: optionLabel(s, o), seats: 0, parties: 0 });
+  const none: BreakdownRow = { id: null, label: "Not set", seats: 0, parties: 0 };
+  for (const e of entries) {
+    const id = kind === "whose" ? e.party.whose : e.party.relation;
+    const row = (id && rows.get(id)) || none;
+    row.seats += e.headcount.seats;
+    row.parties++;
+  }
+  return [...rows.values(), none].filter((r) => r.seats > 0);
 }

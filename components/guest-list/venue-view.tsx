@@ -14,6 +14,7 @@ import type { Plan, Settings } from "@/lib/guest-list/model";
 import { AnimatedNumber, useFlip } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 
+import { Breakdowns, anyTagged } from "./breakdown";
 import { PageHeader, haptic } from "./ui";
 
 /** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
@@ -43,6 +44,7 @@ export function VenueView({
   const decline = plan.settings.declinePercent;
   const shares = normalisedShares(plan);
   const multi = plan.lists.length > 1;
+  const tagged = anyTagged(order, "whose") || anyTagged(order, "relation");
 
   // Cutoff → venue: how far down the ranking the line sits (1-based position). Null means "everyone".
   const [throughPick, setThroughPick] = useState<number | null>(null);
@@ -112,6 +114,13 @@ export function VenueView({
               <Plus />
             </Button>
           </div>
+          {tagged ? (
+            <Breakdowns entries={order.slice(0, through)} stableFrom={order} settings={plan.settings} className="mt-6 border-t pt-5" />
+          ) : (
+            <p className="mt-5 border-t pt-4 text-sm text-muted-foreground">
+              Tag parties with whose guest they are and how you know them to see the split above the line.
+            </p>
+          )}
         </Card>
         {total && <p className="text-sm text-muted-foreground">Everyone ranked comes to {total.seats} seats: {describeHeadcount(total)}.</p>}
       </section>
@@ -216,6 +225,7 @@ export function VenueView({
                     <CheckCircle2 className="size-4" /> Everyone fits, {c.seatsLeft} {c.seatsLeft === 1 ? "seat" : "seats"} to spare
                   </p>
                 )}
+                {tagged && c.included.length > 0 && <Breakdowns compact entries={c.included} settings={plan.settings} className="border-t pt-3" />}
                 {multi && (
                   <ul className="space-y-1.5 border-t pt-3 text-sm">
                     {plan.lists.map((l) => (

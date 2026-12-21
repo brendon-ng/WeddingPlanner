@@ -1,15 +1,17 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ListFilter, X } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Chips } from "@/components/ui/chips";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
 import { type MergedEntry, cutoffFor, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList } from "@/lib/guest-list/counting";
-import type { Plan } from "@/lib/guest-list/model";
+import { type Plan, TAG_KINDS, type TagKind, optionLabel, tagLabel, tagOptions } from "@/lib/guest-list/model";
 
 import { useFlip } from "@/components/ui/motion";
 import { PageHeader, SeatBadge } from "./ui";
@@ -23,13 +25,21 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
   const [view, setView] = useState<string>("overall");
   const [lineAt, setLineAt] = useState<string>(String(plan.settings.venueSizes[1] ?? plan.settings.venueSizes[0] ?? ""));
   const order = useMemo(() => mergedOrder(plan), [plan]);
-  const flipKey = order.map((e) => e.party.id).join() + "|" + lineAt + "|" + view;
+  const [filtering, setFiltering] = useState(false);
+  const [filter, setFilter] = useState<{ kind: TagKind; id: string } | null>(null);
+  const flipKey = order.map((e) => e.party.id).join() + "|" + lineAt + "|" + view + "|" + (filter ? `${filter.kind}:${filter.id}` : "");
   const list = useFlip<HTMLOListElement>(flipKey);
   const capacity = Number.parseInt(lineAt, 10);
   const cut = Number.isFinite(capacity) && capacity > 0 ? cutoffFor(order, capacity, plan.settings.declinePercent) : null;
   const listName = (id: string) => plan.lists.find((l) => l.id === id)?.name ?? "";
   const multi = plan.lists.length > 1;
   const activeView = view !== "overall" && !plan.lists.some((l) => l.id === view) ? "overall" : view;
+  const tagOf = (kind: TagKind, p: { whose?: string; relation?: string }) => (kind === "whose" ? p.whose : p.relation);
+  const usedKinds = TAG_KINDS.filter((k) => plan.parties.some((p) => tagOf(k.kind, p)));
+  const shown = filter ? order.filter((e) => tagOf(filter.kind, e.party) === filter.id) : order;
+  const shownSeats = shown.reduce((n, e) => n + e.headcount.seats, 0);
+  const shownIn = cut ? shown.filter((e) => e.position <= cut.included.length).reduce((n, e) => n + e.headcount.seats, 0) : 0;
+  const firstOutShown = cut ? shown.find((e) => e.position > cut.included.length) : undefined;
 
   if (order.length === 0) {
     return (
@@ -72,9 +82,47 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
         </div>
       )}
 
+      {activeView === "overall" && usedKinds.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" aria-expanded={filtering} onClick={() => setFiltering((v) => !v)}>
+              <ListFilter /> Filter
+            </Button>
+            {filter && (
+              <Button variant="secondary" size="sm" onClick={() => setFilter(null)} aria-label="Clear filter" className="animate-in">
+                {tagLabel(plan.settings, filter.kind, filter.id)} <X />
+              </Button>
+            )}
+          </div>
+          {filtering && (
+            <Card className="animate-in space-y-4 p-4">
+              {usedKinds.map((k) => (
+                <div key={k.kind} className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground">{k.label}</p>
+                  <Chips
+                    aria-label={`Show only ${k.label.toLowerCase()}`}
+                    value={filter?.kind === k.kind ? filter.id : undefined}
+                    onChange={(id) => setFilter(id ? { kind: k.kind, id } : null)}
+                    options={tagOptions(plan.settings, k.kind).map((o) => ({ value: o.id, label: optionLabel(plan.settings, o) }))}
+                  />
+                </div>
+              ))}
+            </Card>
+          )}
+        </div>
+      )}
+
       {activeView === "overall" ? (
         <>
-          {cut && (
+          {filter && (
+            <p className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">
+                {shown.length} {shown.length === 1 ? "party" : "parties"}
+              </span>{" "}
+              · {shownSeats} seats{cut ? `, ${shownIn} above the line` : ""}
+            </p>
+          )}
+          {cut && !filter && (
             <p className="text-sm text-muted-foreground">
               {plan.settings.declinePercent > 0 &&
                 `At ${plan.settings.declinePercent}% declines you can invite ${inviteBudgetFor(capacity, plan.settings.declinePercent)} for ${capacity} seats. `}
@@ -86,20 +134,21 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
           )}
           <Card className="overflow-hidden p-0">
             <ol ref={list}>
-            {order.map((e, i) => (
+            {shown.map((e, i) => (
               <Fragment key={e.party.id}>
-                {cut && cut.firstOut?.party.id === e.party.id && <CutLine label={`${capacity} seats`} />}
+                {cut && firstOutShown?.party.id === e.party.id && <CutLine label={`${capacity} seats`} />}
                 <Row
                   entry={e}
                   first={i === 0}
                   out={!!cut && e.position > cut.included.length}
                   flash={e.party.id === highlightId}
-                  listName={multi ? listName(e.party.listId) : null}
+                  detail={[multi ? listName(e.party.listId) : null, tagLabel(plan.settings, "whose", e.party.whose)]}
                   onOpen={onOpen}
                 />
               </Fragment>
             ))}
-            {cut && !cut.firstOut && <CutLine label={`Everyone fits in ${capacity}`} />}
+            {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one ranked has this tag.</li>}
+            {cut && !firstOutShown && shown.length > 0 && <CutLine label={cut.firstOut ? `${capacity} seats` : `Everyone fits in ${capacity}`} />}
             </ol>
           </Card>
         </>
@@ -129,14 +178,15 @@ function Row({
   first,
   out,
   flash,
-  listName,
+  detail,
   onOpen,
 }: {
   entry: MergedEntry;
   first: boolean;
   out: boolean;
   flash: boolean;
-  listName: string | null;
+  /** List and tag labels shown before the guests, when there are any. */
+  detail: (string | null)[];
   onOpen: (id: string) => void;
 }) {
   const { party } = entry;
@@ -146,7 +196,7 @@ function Row({
         <span className={posCls}>{entry.position}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{party.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{[listName, guestSummary(party.guests)].filter(Boolean).join(" · ")}</span>
+          <span className="block truncate text-xs text-muted-foreground">{[...new Set(detail.filter(Boolean))].concat(guestSummary(party.guests)).join(" · ")}</span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5">
           <SeatBadge seats={entry.headcount.seats} />

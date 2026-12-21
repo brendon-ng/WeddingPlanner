@@ -8,21 +8,45 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
-import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, newId } from "@/lib/guest-list/model";
+import { Chips } from "@/components/ui/chips";
+import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, type Settings, TAG_KINDS, listIdFor, newId, optionLabel, tagOptions } from "@/lib/guest-list/model";
 
 import { Modal, haptic, revealGroup, useIsPhone } from "./ui";
 
 const label = "text-sm font-medium";
 const help = "text-xs text-muted-foreground";
 
-type Draft = { name: string; listId: string; guests: Guest[]; note: string };
+type Draft = { name: string; listId: string; guests: Guest[]; note: string; whose?: string; relation?: string };
+type Tags = Pick<Draft, "whose" | "relation">;
 
 function blankGuest(): Guest {
   return { id: newId(), name: "", age: "adult", plusOne: false };
 }
 
-function blankDraft(listId: string): Draft {
-  return { name: "", listId, guests: [blankGuest()], note: "" };
+function blankDraft(listId: string, tags: Tags = {}): Draft {
+  return { name: "", listId, guests: [blankGuest()], note: "", ...tags };
+}
+
+/**
+ * The tags on the last party added, so the next new party starts with them:
+ * entering a run of one partner's college friends is just names.
+ */
+const TAGS_KEY = "cutoff:last-tags";
+function readTags(s: Settings): Tags {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TAGS_KEY) ?? "{}") as Tags;
+    return {
+      whose: s.whose.some((o) => o.id === raw.whose) ? raw.whose : undefined,
+      relation: s.relations.some((o) => o.id === raw.relation) ? raw.relation : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+function writeTags(tags: Tags) {
+  try {
+    localStorage.setItem(TAGS_KEY, JSON.stringify(tags));
+  } catch {}
 }
 
 /** Remembers the "Add another" switch between visits, so batch entry is one flip, once. */
@@ -60,7 +84,9 @@ export function PartyForm({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
-    party ? { name: party.name, listId: party.listId, guests: party.guests, note: party.note ?? "" } : blankDraft(defaultListId),
+    party
+      ? { name: party.name, listId: party.listId, guests: party.guests, note: party.note ?? "", whose: party.whose, relation: party.relation }
+      : blankDraft(defaultListId, readTags(plan.settings)),
   );
   const [error, setError] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -98,6 +124,8 @@ export function PartyForm({
     if (!plusOne) setFocusId(g.id);
   };
 
+  const draftParty: Party = { id: party?.id ?? "", name: draft.name, listId: draft.listId, guests: [], whose: draft.whose, relation: draft.relation };
+
   const cleaned = draft.guests
     .map((g) => ({ ...g, name: g.name.trim() }))
     .filter((g) => g.name || g.plusOne)
@@ -121,14 +149,18 @@ export function PartyForm({
         listId: draft.listId,
         guests: cleaned,
         ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+        ...(draft.whose ? { whose: draft.whose } : {}),
+        ...(draft.relation ? { relation: draft.relation } : {}),
       },
       batch,
     );
+    const tags = { whose: draft.whose, relation: draft.relation };
+    if (!party) writeTags(tags);
     if (!batch) return;
     // Ready for the next party: same list, empty fields, back at the top. Focus moves
     // within this tap so the phone keyboard stays up.
     haptic(10);
-    setDraft(blankDraft(draft.listId));
+    setDraft(blankDraft(draft.listId, tags));
     setError(null);
     setFocusId(null);
     formRef.current?.closest("[data-modal-body]")?.scrollTo({ top: 0, behavior: "smooth" });
@@ -222,7 +254,7 @@ export function PartyForm({
           <p className={help}>Optional. Leave blank to name it after the guests.</p>
         </div>
 
-        {plan.lists.length > 1 && (
+        {plan.lists.length > 1 && plan.settings.splitBy === "custom" && (
           <div className="space-y-2">
             <p className={label}>List</p>
             <Segmented
@@ -309,6 +341,31 @@ export function PartyForm({
             </Button>
           </div>
         </fieldset>
+
+        {TAG_KINDS.map(({ kind, label: title }) => {
+          // When lists are split by this tag, it's the list choice too.
+          const picksList = plan.lists.length > 1 && plan.settings.splitBy === kind;
+          const listName = picksList ? plan.lists.find((l) => l.id === listIdFor(plan, draftParty))?.name : null;
+          return (
+            <div key={kind} className="space-y-2">
+              <p className={label}>
+                {title} {!picksList && <span className="font-normal text-muted-foreground">· optional</span>}
+              </p>
+              <Chips
+                aria-label={title}
+                value={kind === "whose" ? draft.whose : draft.relation}
+                onChange={(v) => setDraft((d) => ({ ...d, [kind]: v }))}
+                options={tagOptions(plan.settings, kind).map((o) => ({ value: o.id, label: optionLabel(plan.settings, o) }))}
+              />
+              {listName && (
+                <p className={help}>
+                  Ranked on <span className="font-medium text-foreground">{listName}</span>.
+                  {party && party.listId !== listIdFor(plan, draftParty) && " Moving lists means placing this party again."}
+                </p>
+              )}
+            </div>
+          );
+        })}
 
         <div className="space-y-2">
           <label htmlFor="party-note" className={label}>

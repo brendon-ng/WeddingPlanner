@@ -12,8 +12,23 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-import { setLists, unrankAll, updateSettings } from "@/lib/guest-list/actions";
-import { type GuestListBucket, type KidsPolicy, METHOD_PRESETS, type Plan, emptyPlan, newId, normalizePlan } from "@/lib/guest-list/model";
+import { MultiChips } from "@/components/ui/chips";
+import { setLists, setPartners, setTagOptions, unrankAll, updateSettings } from "@/lib/guest-list/actions";
+import {
+  type GuestListBucket,
+  type KidsPolicy,
+  METHOD_PRESETS,
+  type Plan,
+  type SplitBy,
+  TAG_KINDS,
+  type TagKind,
+  emptyPlan,
+  newId,
+  normalizePlan,
+  optionLabel,
+  presetListName,
+  tagOptions,
+} from "@/lib/guest-list/model";
 
 import { AccountCard } from "./account";
 import { usePlanStore } from "./plan-store";
@@ -25,6 +40,8 @@ export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void
   const store = usePlanStore();
   const { update } = store;
   const s = plan.settings;
+  const split = s.splitBy;
+  const splitKind = TAG_KINDS.find((k) => k.kind === split);
 
   const applyPreset = (id: string) => {
     const preset = METHOD_PRESETS.find((p) => p.id === id);
@@ -32,20 +49,32 @@ export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void
     // Reuse existing list ids in order so parties stay put where lists line up.
     const lists: GuestListBucket[] = preset.lists.map((l, i) => ({
       id: plan.lists[i]?.id ?? newId(),
-      name: l.name,
+      name: presetListName(s, l.name),
       share: l.share,
+      ...(l.values ? { values: l.values } : {}),
     }));
-    const dropping = plan.lists.length > lists.length && plan.parties.some((p) => !lists.some((l) => l.id === p.listId));
-    if (dropping && !window.confirm("Parties on removed lists will move to the first list and need placing again. Continue?")) return;
-    update((p) => setLists(p, lists));
+    update((p) => setLists(p, lists, preset.splitBy));
   };
 
   const setList = (id: string, patch: Partial<GuestListBucket>) =>
     update((p) => setLists(p, p.lists.map((l) => (l.id === id ? { ...l, ...patch } : l))));
 
+  /** A tag choice sits on one list at a time: turning it on here takes it off the others. */
+  const setValues = (id: string, values: string[]) =>
+    update((p) =>
+      setLists(
+        p,
+        p.lists.map((l) => (l.id === id ? { ...l, values } : { ...l, values: (l.values ?? []).filter((v) => !values.includes(v)) })),
+      ),
+    );
+
   const currentPreset = METHOD_PRESETS.find(
-    (m) => m.lists.length === plan.lists.length && m.lists.every((l, i) => l.name === plan.lists[i]?.name),
+    (m) =>
+      m.splitBy === split &&
+      m.lists.length === plan.lists.length &&
+      m.lists.every((l, i) => presetListName(s, l.name) === plan.lists[i]?.name && (l.values ?? []).join() === (plan.lists[i]?.values ?? []).join()),
   )?.id;
+  const untagged = splitKind ? plan.parties.filter((p) => !(split === "whose" ? p.whose : p.relation)).length : 0;
 
   return (
     <div className="space-y-10">
@@ -54,7 +83,27 @@ export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void
       <AccountCard />
 
       <section className="space-y-4">
-        <SectionTitle title="Splitting the list" sub="Rank everyone together, or give each person or side their own list and a share of the seats." />
+        <SectionTitle title="The couple" sub="Your first names label whose guest each party is." />
+        <Card className="grid gap-3 p-5 sm:grid-cols-2">
+          {([0, 1] as const).map((i) => (
+            <label key={i} className="space-y-2">
+              <span className="block text-sm font-medium">Partner {i + 1}</span>
+              <CommitInput
+                value={s.partners[i]}
+                placeholder={i === 0 ? "Alex" : "Sam"}
+                autoCapitalize="words"
+                onCommit={(v) => update((p) => setPartners(p, i === 0 ? [v, p.settings.partners[1]] : [p.settings.partners[0], v]))}
+              />
+            </label>
+          ))}
+        </Card>
+      </section>
+
+      <section className="space-y-4">
+        <SectionTitle
+          title="Splitting the list"
+          sub="Rank everyone together, or give each side its own list and a share of the seats. Switch any time: rankings carry over."
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           {METHOD_PRESETS.map((m) => {
             const on = currentPreset === m.id;
@@ -84,64 +133,120 @@ export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void
         </div>
 
         <Card className="p-5">
-          <div className="flex items-baseline justify-between gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="text-sm font-medium">Your lists</h3>
-            {plan.lists.length > 1 && <span className="text-xs text-muted-foreground">Share of seats</span>}
+            {plan.lists.length > 1 && (
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+              <span className="text-xs text-muted-foreground">Parties go on a list by</span>
+              <Segmented
+                aria-label="Parties go on a list by"
+                value={split}
+                onChange={(v) => {
+                  const kind = v as SplitBy;
+                  // Starting a split by a tag: every choice on the first list until it's sorted.
+                  const options = kind === "custom" ? [] : tagOptions(s, kind).map((o) => o.id);
+                  update((p) =>
+                    setLists(
+                      p,
+                      p.lists.map((l, i) => (kind === "custom" ? l : { ...l, values: i === 0 ? options : [] })),
+                      kind,
+                    ),
+                  );
+                }}
+                options={[
+                  { value: "custom", label: "Your pick" },
+                  { value: "whose", label: "Whose guest" },
+                  { value: "relation", label: "Relationship" },
+                ]}
+                className="w-full sm:w-auto"
+              />
+              </div>
+            )}
           </div>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-4 space-y-4">
             {plan.lists.map((l) => (
-              <li key={l.id} className="flex items-center gap-2">
-                <Input
-                  className="flex-1"
-                  aria-label="List name"
-                  value={l.name}
-                  enterKeyHint="done"
-                  onChange={(e) => setList(l.id, { name: e.target.value })}
-                  onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                />
-                {plan.lists.length > 1 && (
-                  <>
-                    <Input
-                      className="w-16 text-right tabular-nums"
-                      inputMode="numeric"
-                      enterKeyHint="done"
-                      aria-label={`${l.name} share`}
-                      value={String(l.share)}
-                      onChange={(e) => setList(l.id, { share: Number.parseInt(e.target.value.replace(/\D/g, "").slice(0, 3) || "0", 10) })}
-                      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-muted-foreground"
-                      aria-label={`Remove ${l.name}`}
-                      onClick={() => {
-                        const count = plan.parties.filter((p) => p.listId === l.id).length;
-                        if (
-                          count &&
-                          !window.confirm(`${count} parties will move to "${plan.lists.find((x) => x.id !== l.id)?.name}" and need placing again. Remove "${l.name}"?`)
-                        )
-                          return;
-                        update((p) => setLists(p, p.lists.filter((x) => x.id !== l.id)));
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </>
+              <li key={l.id} className={cn("space-y-3", splitKind && "rounded-lg border p-3")}>
+                <div className="flex items-center gap-2">
+                  <Input
+                    className="flex-1"
+                    aria-label="List name"
+                    value={l.name}
+                    enterKeyHint="done"
+                    onChange={(e) => setList(l.id, { name: e.target.value })}
+                    onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                  />
+                  {plan.lists.length > 1 && (
+                    <>
+                      <Input
+                        className="w-16 text-right tabular-nums"
+                        inputMode="numeric"
+                        enterKeyHint="done"
+                        aria-label={`${l.name} share`}
+                        value={String(l.share)}
+                        onChange={(e) => setList(l.id, { share: Number.parseInt(e.target.value.replace(/\D/g, "").slice(0, 3) || "0", 10) })}
+                        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground"
+                        aria-label={`Remove ${l.name}`}
+                        onClick={() => {
+                          const count = plan.parties.filter((p) => p.listId === l.id).length;
+                          const to = plan.lists.find((x) => x.id !== l.id)?.name;
+                          if (count && !window.confirm(`${count} ${count === 1 ? "party moves" : "parties move"} to "${to}" and wait to be placed there. Remove "${l.name}"?`)) return;
+                          update((p) => {
+                            const rest = p.lists.filter((x) => x.id !== l.id);
+                            // Its tag choices go to the first remaining list.
+                            const freed = l.values ?? [];
+                            return setLists(p, rest.map((x, i) => (i === 0 && freed.length ? { ...x, values: [...(x.values ?? []), ...freed] } : x)));
+                          });
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {splitKind && (
+                  <MultiChips
+                    aria-label={`${splitKind.label} on ${l.name}`}
+                    value={l.values ?? []}
+                    onChange={(v) => setValues(l.id, v)}
+                    options={tagOptions(s, splitKind.kind).map((o) => ({ value: o.id, label: optionLabel(s, o) }))}
+                  />
                 )}
               </li>
             ))}
           </ul>
-          {plan.lists.length > 1 && <p className="mt-3 text-xs text-muted-foreground">Shares are relative. 40 / 40 / 20 gives the first two lists 40% of seats each.</p>}
+          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+            {plan.lists.length > 1 && <p>Shares are relative. 40 / 40 / 20 gives the first two lists 40% of seats each.</p>}
+            {splitKind && <p>Tap the {splitKind.label.toLowerCase()} choices each list holds. Untagged parties go on the first list.</p>}
+            {untagged > 0 && (
+              <p className="font-medium text-foreground">
+                {untagged} {untagged === 1 ? "party has" : "parties have"} no {splitKind?.label.toLowerCase()} tag yet, so {untagged === 1 ? "it's" : "they're"} on{" "}
+                {plan.lists[0].name}.
+              </p>
+            )}
+          </div>
           <Button
             variant="outline"
             size="sm"
             className="mt-4"
-            onClick={() => update((p) => setLists(p, [...p.lists, { id: newId(), name: `List ${p.lists.length + 1}`, share: p.lists.length === 1 ? 50 : 20 }]))}
+            onClick={() => update((p) => setLists(p, [...p.lists, { id: newId(), name: `List ${p.lists.length + 1}`, share: p.lists.length === 1 ? 50 : 20, ...(splitKind ? { values: [] } : {}) }]))}
           >
             <Plus /> Add a list
           </Button>
         </Card>
+      </section>
+
+      <section className="space-y-4">
+        <SectionTitle title="Tags" sub="Optional on every party. They never change the ranking; they show who makes up the list at any cutoff." />
+        <div className="grid gap-3 md:grid-cols-2">
+          {TAG_KINDS.map(({ kind, label }) => (
+            <TagEditor key={kind} plan={plan} kind={kind} title={label} />
+          ))}
+        </div>
       </section>
 
       <section className="space-y-4">
@@ -199,6 +304,86 @@ export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void
 
       <DataSection plan={plan} onImport={onImport} />
     </div>
+  );
+}
+
+/** A text field that saves on blur or Enter, so a half-typed name never relabels everything mid-word. */
+function CommitInput({
+  value,
+  onCommit,
+  ...props
+}: { value: string; onCommit: (v: string) => void } & Omit<React.ComponentProps<typeof Input>, "value" | "onChange">) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft !== null && draft.trim() !== value) onCommit(draft.trim());
+    setDraft(null);
+  };
+  return (
+    <Input
+      {...props}
+      value={draft ?? value}
+      enterKeyHint="done"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Escape") setDraft(null);
+      }}
+    />
+  );
+}
+
+/** Rename, add or remove the choices for one tag. Built-in choices follow the partners' names until renamed. */
+function TagEditor({ plan, kind, title }: { plan: Plan; kind: TagKind; title: string }) {
+  const { update } = usePlanStore();
+  const s = plan.settings;
+  const options = tagOptions(s, kind);
+  const counts = new Map<string, number>();
+  for (const p of plan.parties) {
+    const v = kind === "whose" ? p.whose : p.relation;
+    if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  const set = (next: typeof options) => update((p) => setTagOptions(p, kind, next));
+  return (
+    <Card className="p-5">
+      <h3 className="text-sm font-medium">{title}</h3>
+      <ul className="mt-3 space-y-2">
+        {options.map((o) => (
+          <li key={o.id} className="flex items-center gap-2">
+            <CommitInput
+              className="flex-1"
+              aria-label={`${title} choice`}
+              value={optionLabel(s, o)}
+              onCommit={(v) => {
+                // Typing a built-in's own label back (or clearing it) restores the automatic name.
+                const auto = optionLabel(s, { ...o, name: "" });
+                set(options.map((x) => (x.id === o.id ? { ...x, name: !v || v === auto ? "" : v } : x)));
+              }}
+            />
+            <span className="w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums" title="Parties with this tag">
+              {counts.get(o.id) ?? ""}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground"
+              aria-label={`Remove ${optionLabel(s, o)}`}
+              disabled={options.length <= 1}
+              onClick={() => {
+                const n = counts.get(o.id) ?? 0;
+                if (n && !window.confirm(`${n} ${n === 1 ? "party loses" : "parties lose"} the "${optionLabel(s, o)}" tag. Remove it?`)) return;
+                set(options.filter((x) => x.id !== o.id));
+              }}
+            >
+              <Trash2 />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button variant="outline" size="sm" className="mt-4" onClick={() => set([...options, { id: newId(), name: `New ${kind === "whose" ? "group" : "type"}` }])}>
+        <Plus /> Add a choice
+      </Button>
+    </Card>
   );
 }
 

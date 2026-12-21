@@ -48,7 +48,7 @@ export function FormatGuide() {
           <CodeBlock text={prompt} label="AI prompt" fileName="guest-list-ai-prompt.txt" type="text/plain" prose />
           <p className="text-sm text-muted-foreground">
             In the app, the same prompt is under <span className="font-medium text-foreground">Import → Copy AI prompt</span>, already filled in with your
-            list names.
+            names and tag choices.
           </p>
         </Section>
 
@@ -72,7 +72,8 @@ export function FormatGuide() {
               "Rows with the same party (written the same way) are one party. A row with no party is a party of one.",
               "No names? Give the party a size, like Coach Dennis and family with size 4. Seats you didn't name show up as Guest 1, Guest 2 and so on, which you can rename later.",
               "No names and no size? We guess 2 and mark it so you can fix it in the preview.",
-              "Header names are flexible. First name and Last name, Household, Party size, # of guests, Adults and Kids counts, Adult/Child, Plus one?, Side and Notes all work.",
+              "Header names are flexible. First name and Last name, Household, Party size, # of guests, Adults and Kids counts, Adult/Child, Plus one?, Side, Whose guest, Relationship and Notes all work.",
+              "whose and relationship match your tag choices by name, ignoring case. Common wordings work too: mutual or shared for both, Alex's family for Alex's parents, cousin or aunt for family, colleague for coworker. A whose value that matches nothing can be matched by hand in the preview.",
               "Other columns (email, address, phone, RSVP) are ignored. Rankings or priorities are ignored too: you rank in the app.",
             ]}
           />
@@ -83,6 +84,7 @@ export function FormatGuide() {
           <Rules
             items={[
               'A guest is a name ("Joe Smith") or an object with name, and optionally age and plusOne.',
+              "whose, relationship, list and note work as in the CSV.",
               "size is the total number of people, plus-ones included. Unnamed seats are filled in.",
               'Also accepted: a bare array of parties, an array of names, or groups keyed by list, like { "Family": [ ... ], "Friends": [ ... ] }.',
               "A full backup from this app works too: its parties come in unranked.",
@@ -96,7 +98,7 @@ export function FormatGuide() {
             items={[
               "A line with &, and, +1, family or a number in brackets is a party. Anything else is one person.",
               "Joe & Jane Smith becomes Joe Smith and Jane Smith. (3) or x3 sets the party size.",
-              "A line ending in a colon, like Family:, starts a group, and the lines below it go on that list.",
+              "A line ending in a colon, like Family:, starts a group, and the lines below it go on that list. A group named after a tag choice, like Family or Alex, tags them too.",
               "If the guess is wrong, switch Each line is to One person or A party in the preview.",
             ]}
           />
@@ -107,6 +109,7 @@ export function FormatGuide() {
             items={[
               "Parties already on your list, or repeated in the file, are unticked. Tick them to add them anyway.",
               "Guessed sizes are marked Size? with a stepper to fix them.",
+              "You can set whose guest and relationship for every party the file didn't tag, in one tap.",
               "List names that don't exist yet become new lists, or you can send those parties to a list you have.",
               "Nothing is added until you tap Import. Afterwards, edit or delete any party as usual.",
             ]}

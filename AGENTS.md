@@ -15,6 +15,11 @@ One app for now: **The Cutoff**, a guest list ranker. Couples add *parties*
 "if only one could come, who?" (binary insertion into one continuous list), and
 see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
 
+- Parties carry two optional tags, *whose guest* and *relationship*, with
+  editable choices in `settings`. Tags never touch the ranking; they drive the
+  breakdowns at any cutoff and, when `settings.splitBy` names a tag, which list
+  a party is ranked on (`listIdFor`). Switching how lists split keeps every
+  order already decided (`setLists`, `plan.known`).
 - `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`
   (plan updates), `placement.ts` (pairwise binary insertion), `counting.ts`
   (seat counts, merged order across lists by share, venue cutoffs).
