@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 
-import { cutoffFor, describeHeadcount, expectedAttendance, mergedOrder, normalisedShares } from "@/lib/guest-list/counting";
+import { cutoffFor, describeHeadcount, everyone, expectedAttendance, mergedOrder, normalisedShares, totalOf } from "@/lib/guest-list/counting";
 import type { Plan, Settings } from "@/lib/guest-list/model";
 
 import { AnimatedNumber, useFlip } from "@/components/ui/motion";
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 import { Breakdowns, anyTagged } from "./breakdown";
 import { PageHeader, haptic } from "./ui";
+import { WholeList } from "./whole-list";
 
 /** Venue size → where the line falls, and a draggable cutoff → what size venue you need. */
 export function VenueView({
@@ -28,6 +29,8 @@ export function VenueView({
   onOpen: (partyId: string) => void;
 }) {
   const order = useMemo(() => mergedOrder(plan), [plan]);
+  const waiting = useMemo(() => everyone(plan).unranked, [plan]);
+  const waitingSeats = totalOf(waiting).seats;
   const [newSize, setNewSize] = useState("");
   const [removing, setRemoving] = useState<number[]>([]);
   const sizes = [...plan.settings.venueSizes].sort((a, b) => a - b);
@@ -59,10 +62,13 @@ export function VenueView({
 
   if (order.length === 0) {
     return (
-      <Card className="mx-auto max-w-md p-8 text-center">
-        <p className="font-semibold">Rank a few parties first</p>
-        <p className="mt-1 text-sm text-muted-foreground">Then this page shows where the line falls for each venue size.</p>
-      </Card>
+      <div className="space-y-6">
+        <WholeList plan={plan} />
+        <Card className="mx-auto max-w-md p-8 text-center">
+          <p className="font-semibold">Rank a few parties {waiting.length > 0 ? "next" : "first"}</p>
+          <p className="mt-1 text-sm text-muted-foreground">Then this page shows where the line falls for each venue size.</p>
+        </Card>
+      </div>
     );
   }
 
@@ -122,7 +128,18 @@ export function VenueView({
             </p>
           )}
         </Card>
-        {total && <p className="text-sm text-muted-foreground">Everyone ranked comes to {total.seats} seats: {describeHeadcount(total)}.</p>}
+        {total && (
+          <p className="text-sm text-muted-foreground">
+            Everyone ranked comes to {total.seats} seats: {describeHeadcount(total)}.
+            {waiting.length > 0 && (
+              <>
+                {" "}
+                With the {waiting.length} {waiting.length === 1 ? "party" : "parties"} not ranked yet, the whole list is{" "}
+                <span className="font-medium text-foreground">{total.seats + waitingSeats} seats</span>.
+              </>
+            )}
+          </p>
+        )}
       </section>
 
       <section className="space-y-4">
@@ -222,7 +239,11 @@ export function VenueView({
                   </dl>
                 ) : (
                   <p className="flex items-center gap-2 rounded-md bg-success/10 px-3 py-2 text-sm font-medium text-success">
-                    <CheckCircle2 className="size-4" /> Everyone fits, {c.seatsLeft} {c.seatsLeft === 1 ? "seat" : "seats"} to spare
+                    <CheckCircle2 className="size-4 shrink-0" />
+                    <span>
+                      Everyone {waitingSeats > 0 ? "ranked " : ""}fits, {c.seatsLeft} {c.seatsLeft === 1 ? "seat" : "seats"} to spare
+                      {waitingSeats > 0 && <span className="font-normal"> · {waitingSeats} more not ranked yet</span>}
+                    </span>
                   </p>
                 )}
                 {tagged && c.included.length > 0 && <Breakdowns compact entries={c.included} settings={plan.settings} className="border-t pt-3" />}

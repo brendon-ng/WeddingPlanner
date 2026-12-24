@@ -18,7 +18,8 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
 - Parties carry two optional tags, *whose guest* and *relationship*, with
   editable choices in `settings`. Tags never touch the ranking; they drive the
   breakdowns at any cutoff and, when `settings.splitBy` names a tag, which list
-  a party is ranked on (`listIdFor`). Switching how lists split keeps every
+  a party is ranked on (`listIdFor`). `whole-list.tsx` counts everyone, ranked or
+  not: people add most parties before ranking, so say which group a number covers. Switching how lists split keeps every
   order already decided (`setLists`, `plan.known`).
 - Say the partners' names (`partnerNames`, `optionLabel`), never "Partner 1".
   While a name is missing, `partner-names.tsx` asks for it.

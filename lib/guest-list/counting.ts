@@ -57,6 +57,19 @@ export function unrankedParties(plan: Plan): Party[] {
   return plan.parties.filter((p) => !ranked.has(p.id));
 }
 
+export type CountedParty = { party: Party; headcount: Headcount };
+
+/** Every party, ranked or not, with its headcount, plus the same split into the two groups. */
+export function everyone(plan: Plan): { all: CountedParty[]; ranked: CountedParty[]; unranked: CountedParty[] } {
+  const placed = rankedIds(plan);
+  const all = plan.parties.map((party) => ({ party, headcount: partyHeadcount(party, plan.settings) }));
+  return { all, ranked: all.filter((e) => placed.has(e.party.id)), unranked: all.filter((e) => !placed.has(e.party.id)) };
+}
+
+export function totalOf(entries: CountedParty[]): Headcount {
+  return entries.reduce((sum, e) => addHeadcount(sum, e.headcount), ZERO);
+}
+
 /** Normalised seat shares per list (sum to 1). A single list gets 1. */
 export function normalisedShares(plan: Plan): Map<string, number> {
   const total = plan.lists.reduce((sum, l) => sum + Math.max(0, l.share), 0);
@@ -192,7 +205,7 @@ export function describeHeadcount(h: Headcount): string {
 }
 
 export type BreakdownRow = {
-  /** Tag option id, or null for parties without this tag. */
+  /** Tag option or list id, or null for parties without this tag. */
   id: string | null;
   label: string;
   seats: number;
@@ -204,13 +217,22 @@ export type BreakdownRow = {
  * order the choices are listed, with untagged parties last. Rows with no seats
  * are left out.
  */
-export function breakdownBy(entries: { party: Party; headcount: Headcount }[], s: Settings, kind: TagKind): BreakdownRow[] {
-  const options = tagOptions(s, kind);
+export function breakdownBy(entries: CountedParty[], s: Settings, kind: TagKind): BreakdownRow[] {
+  const options = tagOptions(s, kind).map((o) => ({ id: o.id, label: optionLabel(s, o) }));
+  return tally(entries, options, (p) => (kind === "whose" ? p.whose : p.relation));
+}
+
+/** Seats by the list each party is on, in list order. Unranked parties already know their list, so they count too. */
+export function breakdownByList(entries: CountedParty[], lists: Plan["lists"]): BreakdownRow[] {
+  return tally(entries, lists.map((l) => ({ id: l.id, label: l.name })), (p) => p.listId);
+}
+
+function tally(entries: CountedParty[], options: { id: string; label: string }[], idOf: (p: Party) => string | undefined): BreakdownRow[] {
   const rows = new Map<string | null, BreakdownRow>();
-  for (const o of options) rows.set(o.id, { id: o.id, label: optionLabel(s, o), seats: 0, parties: 0 });
+  for (const o of options) rows.set(o.id, { ...o, seats: 0, parties: 0 });
   const none: BreakdownRow = { id: null, label: "Not set", seats: 0, parties: 0 };
   for (const e of entries) {
-    const id = kind === "whose" ? e.party.whose : e.party.relation;
+    const id = idOf(e.party);
     const row = (id && rows.get(id)) || none;
     row.seats += e.headcount.seats;
     row.parties++;
