@@ -1,7 +1,8 @@
 "use client";
 
-import { CheckCircle2, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, CheckCircle2, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,8 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { Chips } from "@/components/ui/chips";
+import { findMatches, matchReason } from "@/lib/guest-list/duplicates";
 import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, type Settings, TAG_KINDS, listIdFor, needsPartnerNames, newId, optionLabel, tagOptions } from "@/lib/guest-list/model";
 
+import { CompareParties, DuplicateStrip } from "./duplicates";
 import { PartnerNamesCard } from "./partner-names";
 import { Modal, haptic, revealGroup, useIsPhone } from "./ui";
 
@@ -63,10 +66,44 @@ function readAnother(): boolean {
 /** Stops a tap from taking focus, so the field being typed in (and the phone keyboard) stays put. */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
+/** How long typing has to pause before looking for duplicates, so half a name doesn't flash a match. */
+const CHECK_DELAY = 450;
+
+/** What the form made of its fields: guests with names, and a party name if it was left blank. */
+function readDraft(draft: Draft, id: string): Party {
+  const guests = draft.guests
+    .map((g) => ({ ...g, name: g.name.trim() }))
+    .filter((g) => g.name || g.plusOne)
+    .map((g) => (g.plusOne && !g.name ? { ...g, name: "Plus-one" } : g));
+  const name =
+    draft.name.trim() ||
+    (guests.length === 1
+      ? guests[0].name
+      : guests
+          .filter((g) => !g.plusOne)
+          .map((g) => g.name.split(/\s+/)[0])
+          .join(" & "));
+  return {
+    id,
+    name,
+    listId: draft.listId,
+    guests,
+    ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+    ...(draft.whose ? { whose: draft.whose } : {}),
+    ...(draft.relation ? { relation: draft.relation } : {}),
+  };
+}
+
+/** A party saved in this sitting: added to the list, or combined into one already there. */
+export type SavedParty = { name: string; combined?: boolean };
+
 /**
  * Add or edit a party: its name, list, and each guest by name with age and plus-one flag.
  * With "Add another" on, saving keeps the form open and empties it for the next party;
  * those parties wait unranked until the person places them.
+ *
+ * A new party that looks like one already on the list shows a strip above the
+ * buttons while typing, and saving it asks first: combine the two, or keep both.
  */
 export function PartyForm({
   plan,
@@ -74,14 +111,18 @@ export function PartyForm({
   defaultListId,
   added = [],
   onSave,
+  onCombine,
   onClose,
 }: {
   plan: Plan;
   party: Party | null;
   defaultListId: string;
-  /** Names of parties already added in this sitting, newest last. */
-  added?: string[];
-  onSave: (party: Party, another: boolean) => void;
+  /** Parties already saved in this sitting, newest last. */
+  added?: SavedParty[];
+  /** `distinctFrom` holds look-alikes on the list that the person said are different parties. */
+  onSave: (party: Party, another: boolean, distinctFrom: string[]) => void;
+  /** Folds the new party into one already on the list. */
+  onCombine: (existingId: string, party: Party, another: boolean) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() =>
@@ -94,7 +135,6 @@ export function PartyForm({
   const [another, setAnotherState] = useState(() => !party && readAnother());
   const refs = useRef(new Map<string, HTMLInputElement>());
   const nameRef = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
   // On phones, don't pop the keyboard while the page is still sliding in; let the person tap a field.
   const phone = useIsPhone();
 
@@ -127,79 +167,156 @@ export function PartyForm({
 
   const draftParty: Party = { id: party?.id ?? "", name: draft.name, listId: draft.listId, guests: [], whose: draft.whose, relation: draft.relation };
 
-  const cleaned = draft.guests
-    .map((g) => ({ ...g, name: g.name.trim() }))
-    .filter((g) => g.name || g.plusOne)
-    .map((g) => (g.plusOne && !g.name ? { ...g, name: "Plus-one" } : g));
+  const cleaned = useMemo(() => readDraft(draft, ""), [draft]);
+
+  // Look for duplicates once typing pauses. Editing a party skips this; the list's own check covers it.
+  const [settled, setSettled] = useState(cleaned);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(cleaned), CHECK_DELAY);
+    return () => clearTimeout(t);
+  }, [cleaned]);
+  // Checked against the live fields too, so a party just saved doesn't match itself while the form empties.
+  const typed = cleaned.guests.length > 0 || cleaned.name !== "";
+  const hints = useMemo(() => (party || !typed ? [] : findMatches(settled, plan.parties)), [party, typed, settled, plan.parties]);
+
+  // The strip takes room above the keyboard; keep the guest being typed in view.
+  const hinting = hints.length > 0;
+  useEffect(() => {
+    const field = document.activeElement;
+    if (hinting && field && formRef.current?.contains(field)) revealGroup(field);
+  }, [hinting]);
+
+  /** The party being asked about, and which look-alike on the list is picked. */
+  const [review, setReview] = useState<{ party: Party; existingId: string } | null>(null);
+  const reviewMatches = useMemo(() => (review ? findMatches(review.party, plan.parties) : []), [review, plan.parties]);
+  // A partner could delete the look-alike meanwhile; then there's nothing left to ask.
+  const picked = reviewMatches.find((m) => m.party.id === review?.existingId) ?? reviewMatches[0];
+  const reviewing = review !== null && picked !== undefined;
+
+  const openReview = (p: Party, existingId: string) => {
+    haptic();
+    setReview({ party: p, existingId });
+  };
+
+  // The question replaces the fields, so start it from the top.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (reviewing) formRef.current?.closest("[data-modal-body]")?.scrollTo({ top: 0 });
+  }, [reviewing]);
+
+  const batch = another && !party;
+
+  /** After a save: remember the tags and, when adding another, empty the form for the next party. */
+  const next = () => {
+    const tags = { whose: draft.whose, relation: draft.relation };
+    if (!party) writeTags(tags);
+    if (!batch) return;
+    // Same list, empty fields, back at the top. The fields are put back right away so focus
+    // moves within this tap and the phone keyboard stays up.
+    haptic(10);
+    flushSync(() => {
+      setReview(null);
+      setDraft(blankDraft(draft.listId, tags));
+      setError(null);
+      setFocusId(null);
+    });
+    formRef.current?.closest("[data-modal-body]")?.scrollTo({ top: 0, behavior: "smooth" });
+    nameRef.current?.focus({ preventScroll: true });
+  };
 
   const save = () => {
-    if (cleaned.length === 0) {
+    if (cleaned.guests.length === 0) {
       setError(added.length > 0 ? "Add a guest by name, or tap Done to finish." : "Add at least one guest by name.");
       const first = draft.guests[0];
       if (first) refs.current.get(first.id)?.focus();
       return;
     }
-    const name =
-      draft.name.trim() ||
-      (cleaned.length === 1 ? cleaned[0].name : cleaned.filter((g) => !g.plusOne).map((g) => g.name.split(/\s+/)[0]).join(" & "));
-    const batch = another && !party;
+    const ready = { ...cleaned, id: party?.id ?? newId() };
+    const match = party ? undefined : findMatches(ready, plan.parties)[0];
+    if (match) {
+      openReview(ready, match.party.id);
+      return;
+    }
+    onSave(ready, batch, []);
+    next();
+  };
+
+  const keepBoth = () => {
+    if (!review) return;
     onSave(
-      {
-        id: party?.id ?? newId(),
-        name,
-        listId: draft.listId,
-        guests: cleaned,
-        ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
-        ...(draft.whose ? { whose: draft.whose } : {}),
-        ...(draft.relation ? { relation: draft.relation } : {}),
-      },
+      review.party,
       batch,
+      reviewMatches.map((m) => m.party.id),
     );
-    const tags = { whose: draft.whose, relation: draft.relation };
-    if (!party) writeTags(tags);
-    if (!batch) return;
-    // Ready for the next party: same list, empty fields, back at the top. Focus moves
-    // within this tap so the phone keyboard stays up.
-    haptic(10);
-    setDraft(blankDraft(draft.listId, tags));
-    setError(null);
-    setFocusId(null);
-    formRef.current?.closest("[data-modal-body]")?.scrollTo({ top: 0, behavior: "smooth" });
-    nameRef.current?.focus({ preventScroll: true });
+    next();
+  };
+
+  const combine = () => {
+    if (!review || !picked) return;
+    onCombine(picked.party.id, review.party, batch);
+    next();
   };
 
   const saveButton = (
     <Button type="button" onMouseDown={keepFocus} onClick={save}>
-      {party ? "Save" : cleaned.length > 0 ? <SaveLabel count={cleaned.length} /> : "Save"}
+      {party ? "Save" : cleaned.guests.length > 0 ? <SaveLabel count={cleaned.guests.length} /> : "Save"}
     </Button>
   );
   const closeLabel = added.length > 0 ? "Done" : "Cancel";
+  const last = added[added.length - 1];
+  const addedCount = added.filter((a) => !a.combined).length;
 
   return (
     <Modal
-      title={party ? "Edit party" : "New party"}
-      subtitle={party ? undefined : "Everyone invited together. They're ranked as one."}
+      title={party ? "Edit party" : reviewing ? "Is this the same party?" : "New party"}
+      subtitle={party ? undefined : reviewing ? matchReason(review.party, picked.party, picked.match) : "Everyone invited together. They're ranked as one."}
       onClose={onClose}
       form
       closeLabel={closeLabel}
+      notice={
+        !reviewing &&
+        hints.length > 0 && (
+          <DuplicateStrip
+            key={hints[0].party.id}
+            party={hints[0].party}
+            likely={hints[0].match.level === "likely"}
+            more={hints.length - 1}
+            onReview={() => openReview({ ...settled, id: newId() }, hints[0].party.id)}
+          />
+        )
+      }
       footer={
-        <>
-          {!party && (
-            <label className="mr-auto flex h-9 cursor-pointer items-center gap-2.5 text-sm select-none" onMouseDown={keepFocus}>
-              <Switch checked={another} onCheckedChange={setAnother} onMouseDown={keepFocus} />
-              Add another
-            </label>
-          )}
-          {!phone && (
-            <Button variant="outline" onClick={onClose}>
-              {closeLabel}
+        reviewing ? (
+          <>
+            <Button variant="ghost" className="mr-auto -ml-2" onClick={() => setReview(null)}>
+              <ArrowLeft /> Back
             </Button>
-          )}
-          {saveButton}
-        </>
+            <Button variant="outline" disabled={review.party.guests.length === 0} onMouseDown={keepFocus} onClick={keepBoth}>
+              Keep both
+            </Button>
+            <Button onMouseDown={keepFocus} onClick={combine}>
+              Combine
+            </Button>
+          </>
+        ) : (
+          <>
+            {!party && (
+              <label className="mr-auto flex h-9 cursor-pointer items-center gap-2.5 text-sm select-none" onMouseDown={keepFocus}>
+                <Switch checked={another} onCheckedChange={setAnother} onMouseDown={keepFocus} />
+                Add another
+              </label>
+            )}
+            {!phone && (
+              <Button variant="outline" onClick={onClose}>
+                {closeLabel}
+              </Button>
+            )}
+            {saveButton}
+          </>
+        )
       }
     >
-      {added.length > 0 && (
+      {last && !reviewing && (
         <div
           key={added.length}
           role="status"
@@ -207,16 +324,35 @@ export function PartyForm({
         >
           <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
           <p className="min-w-0 flex-1 truncate">
-            Added <span className="font-medium">{added[added.length - 1]}</span>
+            {last.combined ? "Combined with" : "Added"} <span className="font-medium">{last.name}</span>
           </p>
-          <Badge variant="secondary" className="tabular-nums">
-            {added.length} added
-          </Badge>
+          {addedCount > 0 && (
+            <Badge variant="secondary" className="tabular-nums">
+              {addedCount} added
+            </Badge>
+          )}
+        </div>
+      )}
+      {reviewing && (
+        <div className="animate-rise space-y-4">
+          {reviewMatches.length > 1 && (
+            <div className="space-y-2">
+              <p className={label}>It looks like {reviewMatches.length} parties</p>
+              <Chips
+                aria-label="Which party on your list"
+                value={picked.party.id}
+                onChange={(id) => id && setReview({ ...review, existingId: id })}
+                options={reviewMatches.slice(0, 6).map((m) => ({ value: m.party.id, label: <span className="truncate">{m.party.name}</span> }))}
+              />
+            </div>
+          )}
+          <CompareParties plan={plan} keep={picked.party} other={review.party} otherLabel="You're adding" />
         </div>
       )}
       <form
         ref={formRef}
         className="space-y-6"
+        hidden={reviewing}
         onSubmit={(e) => {
           e.preventDefault();
           save();

@@ -412,6 +412,7 @@ function PreviewBody({
   const knownLists = new Map(plan.lists.map((l) => [normName(l.name), l.name]));
   const guessed = drafts.filter((d) => d.guessed).length;
   const dupes = drafts.filter((d) => checks.get(d.key)?.existing || checks.get(d.key)?.repeat).length;
+  const alike = drafts.filter((d) => checks.get(d.key)?.similar?.level === "likely").length;
   const textual = drafts.some((d) => d.fromText);
   const split = plan.settings.splitBy !== "custom";
   const needsFallback = !split && plan.lists.length > 1 && drafts.some((d) => !d.list || (!createLists && !knownLists.has(normName(d.list))));
@@ -426,11 +427,16 @@ function PreviewBody({
 
   return (
       <div className="space-y-5">
-        {(parsed.notes.length > 0 || guessed > 0 || dupes > 0) && (
+        {(parsed.notes.length > 0 || guessed > 0 || dupes > 0 || alike > 0) && (
           <ul className="space-y-1.5 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
             {dupes > 0 && (
               <Note>
                 {dupes} {dupes === 1 ? "party is" : "parties are"} already on your list or repeated, so {dupes === 1 ? "it's" : "they're"} unticked.
+              </Note>
+            )}
+            {alike > 0 && (
+              <Note>
+                {alike} {alike === 1 ? "party looks" : "parties look"} like another one. Untick any you don&apos;t want, or import {alike === 1 ? "it" : "them"} and combine the two after.
               </Note>
             )}
             {guessed > 0 && (
@@ -625,6 +631,7 @@ function DraftRow({
           )}
           {check?.existing && <Badge variant="outline">Already on your list</Badge>}
           {check?.repeat && <Badge variant="outline">Repeated</Badge>}
+          {check?.similar?.level === "likely" && <Badge variant="brand">Duplicate?</Badge>}
           {list && <Badge variant="secondary">{list}</Badge>}
           {tags.map((t) => t && t !== list && (
             <Badge key={t} variant="outline">
@@ -641,7 +648,12 @@ function DraftRow({
             </span>
           ))}
         </p>
-        {check && check.overlap.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Also in another party: {check.overlap.join(", ")}</p>}
+        {check?.similar && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {check.similar.level === "likely" ? "Looks like" : "Could be"} <span className="font-medium text-foreground">{check.similar.name}</span>{" "}
+            {check.similar.inFile ? "in this import" : "on your list"}
+          </p>
+        )}
         {d.note && <p className="mt-1 truncate text-xs text-muted-foreground">{d.note}</p>}
       </div>
       {adjustable ? (

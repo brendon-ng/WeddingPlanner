@@ -171,6 +171,11 @@ export type Plan = {
    * placing one of these parties only searches between its known neighbours.
    */
   known?: string[][];
+  /**
+   * Pairs of party ids ("a|b", sorted) that look alike but the couple said are
+   * different, so duplicate checks stop asking (`lib/guest-list/duplicates.ts`).
+   */
+  distinct?: string[];
   settings: Settings;
   updatedAt: number;
 };
@@ -302,6 +307,7 @@ export function normalizePlan(raw: unknown): Plan {
     parties,
     ranks,
     ...(Array.isArray(p.known) ? { known: p.known.filter((c) => Array.isArray(c)).map((c) => c.filter((id) => typeof id === "string")) } : {}),
+    ...(Array.isArray(p.distinct) && p.distinct.length ? { distinct: p.distinct.filter((k) => typeof k === "string") } : {}),
     settings: normalizeSettings(p.settings),
     updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0,
   };

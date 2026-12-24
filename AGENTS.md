@@ -30,6 +30,10 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
   parties always arrive unranked. `import-format.ts` is the published format
   and AI prompt, shown at `/import-format` (`app/import-format/`). Change the
   parser, the format and the guide together.
+- `lib/guest-list/duplicates.ts` spots parties entered twice (typos, nicknames,
+  other sizes) and combines them. It only suggests: the form asks before saving
+  a look-alike, `DuplicatesCard` catches ones two partners added separately, and
+  pairs kept apart are remembered in `plan.distinct`.
 - `lib/guest-list/merge.ts` three-way merges two edited copies of a plan;
   `cloud.ts` is all Firebase calls (lazy-loaded).
 - `components/guest-list/` is the UI. `plan-store.tsx` is the only place that

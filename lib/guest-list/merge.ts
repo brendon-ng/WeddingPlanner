@@ -41,6 +41,8 @@ export function mergePlans(base: Plan, mine: Plan, theirs: Plan): Plan {
     ranks,
     // Orders kept from combined lists: this device's if it changed them, else the server's.
     ...((same(mine.known, base.known) ? theirs.known : mine.known) ? { known: same(mine.known, base.known) ? theirs.known : mine.known } : {}),
+    // Pairs either partner said are different parties.
+    ...(mine.distinct || theirs.distinct ? { distinct: [...new Set([...(theirs.distinct ?? []), ...(mine.distinct ?? [])])] } : {}),
     settings,
     updatedAt: Math.max(mine.updatedAt, theirs.updatedAt),
   });

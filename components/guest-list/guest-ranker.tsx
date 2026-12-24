@@ -9,14 +9,16 @@ import { cn } from "@/lib/utils";
 
 import { addParty, deleteParty, knownBounds, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
 import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
+import { type Combined, combineParties, markDistinct, separateParties } from "@/lib/guest-list/duplicates";
 import { type Party, type Plan, needsPartnerNames } from "@/lib/guest-list/model";
 import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, skip, startPlacement, undo } from "@/lib/guest-list/placement";
 import { samplePlan } from "@/lib/guest-list/sample";
 
 import { AccountButton, AccountLayer } from "./account";
 import { CompareView, HintPicker } from "./compare";
+import { DuplicatesCard, DuplicatesSheet, useLikelyPairs } from "./duplicates";
 import { ImportSheet } from "./import-sheet";
-import { PartyForm } from "./party-form";
+import { PartyForm, type SavedParty } from "./party-form";
 import { PartnerNamesCard } from "./partner-names";
 import { PartySheet } from "./party-sheet";
 import { PlanProvider, usePlanStore } from "./plan-store";
@@ -60,13 +62,15 @@ function RankerApp() {
   const { plan, update, replace } = usePlanStore();
   const [tab, setTabState] = useState<Tab>("rank");
   const [tabDir, setTabDir] = useState<1 | -1>(1);
-  const [form, setForm] = useState<{ party: Party | null; added: string[] } | null>(null);
+  const [form, setForm] = useState<{ party: Party | null; added: SavedParty[] } | null>(null);
   const [hintFor, setHintFor] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
-  // A "placed" confirmation (id), or a count of parties that just arrived unranked (batch).
-  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean; batch?: { count: number; how: "imported" | "added" } } | null>(null);
+  // A "placed" confirmation (id), a count of parties that just arrived unranked (batch), or a new party folded into an old one.
+  const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean; batch?: { count: number; how: "imported" | "added" }; combined?: Combined } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+  const duplicates = useLikelyPairs(plan);
   const nav = useIndicator<HTMLUListElement>(`${tab}:${plan ? "ready" : "loading"}`);
 
   const order = useMemo(() => (plan ? mergedOrder(plan) : []), [plan]);
@@ -85,7 +89,7 @@ function RankerApp() {
       const t = setTimeout(() => setToast(null), 180);
       return () => clearTimeout(t);
     }
-    const t = setTimeout(() => setToast((x) => x && { ...x, leaving: true }), 5000);
+    const t = setTimeout(() => setToast((x) => x && { ...x, leaving: true }), toast.combined ? 8000 : 5000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -143,7 +147,7 @@ function RankerApp() {
   };
   /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
   const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
-  const toastEntry = toast && !toast.batch ? order.find((e) => e.party.id === toast.id) : undefined;
+  const toastEntry = toast && !toast.batch && !toast.combined ? order.find((e) => e.party.id === toast.id) : undefined;
   const totalSeats = order[order.length - 1]?.cumulative.seats ?? 0;
   const comparing = tab === "rank" && placement !== null;
 
@@ -202,6 +206,7 @@ function RankerApp() {
       <main className="mx-auto max-w-5xl overflow-x-clip px-4 pt-6 pb-24 sm:px-6 sm:pt-10">
         <div key={comparing ? "compare" : tab} className={comparing ? "animate-rise" : tabDir > 0 ? "animate-from-right" : "animate-from-left"}>
           {tab !== "setup" && !comparing && plan.parties.length > 0 && needsPartnerNames(plan.settings) && <PartnerNamesCard plan={plan} className="mb-6" />}
+          {(tab === "rank" || tab === "list") && !comparing && <DuplicatesCard pairs={duplicates} onReview={() => setCheckingDuplicates(true)} className="mb-6" />}
           {tab === "rank" &&
             (placement ? (
               <CompareView
@@ -233,7 +238,7 @@ function RankerApp() {
         </div>
       </main>
 
-      {toast && (toastEntry || toast.batch) && !placement && !form && !sheetParty && !hintParty && !importing && (
+      {toast && (toastEntry || toast.batch || toast.combined) && !placement && !form && !sheetParty && !hintParty && !importing && !checkingDuplicates && (
         <div
           key={toast.key}
           role="status"
@@ -249,6 +254,10 @@ function RankerApp() {
                 <span className="font-medium">{toastEntry.party.name}</span> placed #{toastEntry.position}
                 <span className="block text-xs text-muted-foreground">{toastEntry.cumulative.seats} seats through here</span>
               </p>
+            ) : toast.combined ? (
+              <p className="min-w-0 flex-1 leading-snug">
+                Combined with <span className="font-medium">{toast.combined.keep.name}</span>
+              </p>
             ) : (
               <p className="min-w-0 flex-1 leading-snug">
                 <span className="font-medium">
@@ -257,7 +266,19 @@ function RankerApp() {
                 <span className="block text-xs text-muted-foreground">Unranked, waiting to be placed</span>
               </p>
             )}
-            {unranked.length > 0 ? (
+            {toast.combined ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const c = toast.combined!;
+                  update((p) => markDistinct(separateParties(p, c), c.keep.id, [c.drop.id]));
+                  setToast(null);
+                }}
+              >
+                Keep both instead
+              </Button>
+            ) : unranked.length > 0 ? (
               <Button size="sm" onClick={() => place(unranked[0])}>
                 {toastEntry ? "Next" : "Start ranking"}
               </Button>
@@ -277,23 +298,32 @@ function RankerApp() {
           defaultListId={plan.lists[0].id}
           added={form.added}
           onClose={() => {
-            const count = form.added.length;
+            const count = form.added.filter((a) => !a.combined).length;
             setForm(null);
             if (count > 0) {
               setTabState("rank");
               setToast({ id: "", key: Date.now(), batch: { count, how: "added" } });
             }
           }}
-          onSave={(party, another) => {
+          onCombine={(existingId, party, another) => {
+            const done = combineParties(plan, existingId, party);
+            update((p) => combineParties(p, existingId, party)?.plan ?? p);
+            if (another) setForm({ party: null, added: [...form.added, { name: done?.combined.keep.name ?? party.name, combined: true }] });
+            else {
+              setForm(null);
+              if (done) setToast({ id: "", key: Date.now(), combined: done.combined });
+            }
+          }}
+          onSave={(party, another, distinctFrom) => {
             if (form.party) {
               update((p) => updateParty(p, party.id, party));
               setForm(null);
             } else if (another) {
               // Batch entry: keep the form open; the party waits unranked.
-              update((p) => addParty(p, party));
-              setForm({ party: null, added: [...form.added, party.name] });
+              update((p) => markDistinct(addParty(p, party), party.id, distinctFrom));
+              setForm({ party: null, added: [...form.added, { name: party.name }] });
             } else {
-              update((p) => addParty(p, party));
+              update((p) => markDistinct(addParty(p, party), party.id, distinctFrom));
               setForm(null);
               place(party);
             }
@@ -313,6 +343,7 @@ function RankerApp() {
           }}
         />
       )}
+      {checkingDuplicates && <DuplicatesSheet plan={plan} pairs={duplicates} onClose={() => setCheckingDuplicates(false)} />}
       {hintParty && (
         <HintPicker party={hintParty} rankedCount={rankedOthers(hintParty)} onPick={(hint) => begin(hintParty, hint)} onClose={() => setHintFor(null)} />
       )}

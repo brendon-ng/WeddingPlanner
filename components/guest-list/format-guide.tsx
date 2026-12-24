@@ -108,6 +108,7 @@ export function FormatGuide() {
           <Rules
             items={[
               "Parties already on your list, or repeated in the file, are unticked. Tick them to add them anyway.",
+              "Parties that look like another one, with a typo, a nickname or a different size, are marked Duplicate? You can combine the two after importing.",
               "Guessed sizes are marked Size? with a stepper to fix them.",
               "You can set whose guest and relationship for every party the file didn't tag, in one tap.",
               "List names that don't exist yet become new lists, or you can send those parties to a list you have.",
