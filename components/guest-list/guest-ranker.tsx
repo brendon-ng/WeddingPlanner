@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 import { addParty, deleteParty, knownBounds, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
-import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
+import { everyone, mergedOrder, partyHeadcount, totalOf, unrankedParties } from "@/lib/guest-list/counting";
 import { type Combined, combineParties, markDistinct, separateParties } from "@/lib/guest-list/duplicates";
 import { type Party, type Plan, needsPartnerNames } from "@/lib/guest-list/model";
 import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, skip, startPlacement, undo } from "@/lib/guest-list/placement";
@@ -27,6 +27,7 @@ import { SetupView } from "./setup-view";
 import { AnimatedNumber, useFlip, useIndicator } from "@/components/ui/motion";
 import { Logo, PageHeader, SeatBadge, haptic } from "./ui";
 import { VenueView } from "./venue-view";
+import { WholeList } from "./whole-list";
 
 type Tab = "rank" | "list" | "venue" | "setup";
 
@@ -148,7 +149,7 @@ function RankerApp() {
   /** Starts placing a party: a quick "roughly where" pick first once the list is long enough to matter. */
   const place = (party: Party) => (rankedOthers(party) >= 4 ? setHintFor(party.id) : begin(party, "unsure"));
   const toastEntry = toast && !toast.batch && !toast.combined ? order.find((e) => e.party.id === toast.id) : undefined;
-  const totalSeats = order[order.length - 1]?.cumulative.seats ?? 0;
+  const rankedSeats = order[order.length - 1]?.cumulative.seats ?? 0;
   const comparing = tab === "rank" && placement !== null;
 
   return (
@@ -223,7 +224,7 @@ function RankerApp() {
               <RankHome
                 plan={plan}
                 rankedCount={order.length}
-                totalSeats={totalSeats}
+                rankedSeats={rankedSeats}
                 unranked={unranked}
                 onAdd={() => setForm({ party: null, added: [] })}
                 onImport={() => setImporting(true)}
@@ -419,7 +420,7 @@ function Welcome({ onAdd, onImport, onSample }: { onAdd: () => void; onImport: (
 function RankHome({
   plan,
   rankedCount,
-  totalSeats,
+  rankedSeats,
   unranked,
   onAdd,
   onImport,
@@ -429,7 +430,7 @@ function RankHome({
 }: {
   plan: Plan;
   rankedCount: number;
-  totalSeats: number;
+  rankedSeats: number;
   unranked: Party[];
   onAdd: () => void;
   onImport: () => void;
@@ -456,7 +457,7 @@ function RankHome({
       <Card className="overflow-hidden">
         <div className="grid grid-cols-3 divide-x">
           <Stat label="Ranked" value={rankedCount} sub={`of ${plan.parties.length}`} />
-          <Stat label="Seats" value={totalSeats} sub="ranked so far" />
+          <Stat label="Seats" value={totalOf(everyone(plan).all).seats} sub={unranked.length ? `${rankedSeats} ranked` : "everyone ranked"} />
           <Stat label="To place" value={unranked.length} sub={unranked.length === 1 ? "party" : "parties"} />
         </div>
         <div className="h-1 bg-muted">
@@ -479,6 +480,8 @@ function RankHome({
               Start ranking <ChevronRight />
             </Button>
           </Card>
+
+          <WholeList plan={plan} />
 
           {unranked.length > 1 && (
             <section className="space-y-2">
@@ -506,18 +509,21 @@ function RankHome({
           )}
         </>
       ) : (
-        <Card className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-semibold">Everyone is placed</p>
-            <p className="mt-1 text-sm text-muted-foreground">Add more parties, re-rank anyone from the list, or see where the line falls.</p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onTab("list")}>
-              See the list
-            </Button>
-            <Button onClick={() => onTab("venue")}>Venue sizes</Button>
-          </div>
-        </Card>
+        <>
+          <Card className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold">Everyone is placed</p>
+              <p className="mt-1 text-sm text-muted-foreground">Add more parties, re-rank anyone from the list, or see where the line falls.</p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => onTab("list")}>
+                See the list
+              </Button>
+              <Button onClick={() => onTab("venue")}>Venue sizes</Button>
+            </div>
+          </Card>
+          <WholeList plan={plan} />
+        </>
       )}
     </div>
   );

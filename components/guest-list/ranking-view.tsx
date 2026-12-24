@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
-import { type MergedEntry, cutoffFor, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList } from "@/lib/guest-list/counting";
+import { type MergedEntry, cutoffFor, everyone, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList, totalOf } from "@/lib/guest-list/counting";
 import { type Plan, TAG_KINDS, type TagKind, optionLabel, tagLabel, tagOptions } from "@/lib/guest-list/model";
 
 import { useFlip } from "@/components/ui/motion";
@@ -38,6 +38,9 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
   const usedKinds = TAG_KINDS.filter((k) => plan.parties.some((p) => tagOf(k.kind, p)));
   const shown = filter ? order.filter((e) => tagOf(filter.kind, e.party) === filter.id) : order;
   const shownSeats = shown.reduce((n, e) => n + e.headcount.seats, 0);
+  // Parties with the filtered tag that aren't in the ranking below, so the count never quietly leaves them out.
+  const waiting = everyone(plan).unranked.filter((e) => !filter || tagOf(filter.kind, e.party) === filter.id);
+  const waitingSeats = totalOf(waiting).seats;
   const shownIn = cut ? shown.filter((e) => e.position <= cut.included.length).reduce((n, e) => n + e.headcount.seats, 0) : 0;
   const firstOutShown = cut ? shown.find((e) => e.position > cut.included.length) : undefined;
 
@@ -45,7 +48,11 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
     return (
       <Card className="mx-auto max-w-md p-8 text-center">
         <p className="font-semibold">Nothing ranked yet</p>
-        <p className="mt-1 text-sm text-muted-foreground">Add parties and place them on the Rank tab. They&apos;ll line up here, best first.</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {waiting.length > 0
+            ? `${waiting.length} ${waiting.length === 1 ? "party is" : "parties are"} waiting (${waitingSeats} seats). Place them on the Rank tab and they'll line up here, best first.`
+            : "Add parties and place them on the Rank tab. They'll line up here, best first."}
+        </p>
       </Card>
     );
   }
@@ -117,9 +124,10 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
           {filter && (
             <p className="text-sm text-muted-foreground">
               <span className="font-medium text-foreground">
-                {shown.length} {shown.length === 1 ? "party" : "parties"}
+                {shown.length + waiting.length} {shown.length + waiting.length === 1 ? "party" : "parties"}
               </span>{" "}
-              · {shownSeats} seats{cut ? `, ${shownIn} above the line` : ""}
+              · {shownSeats + waitingSeats} seats{cut ? `, ${shownIn} above the line` : ""}
+              {waiting.length > 0 && ` · ${waiting.length} not ranked yet (${waitingSeats} seats)`}
             </p>
           )}
           {cut && !filter && (
@@ -148,7 +156,7 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
               </Fragment>
             ))}
             {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one ranked has this tag.</li>}
-            {cut && !firstOutShown && shown.length > 0 && <CutLine label={cut.firstOut ? `${capacity} seats` : `Everyone fits in ${capacity}`} />}
+            {cut && !firstOutShown && shown.length > 0 && <CutLine label={cut.firstOut ? `${capacity} seats` : `Everyone ${waitingSeats > 0 ? "ranked " : ""}fits in ${capacity}`} />}
             </ol>
           </Card>
         </>
