@@ -29,8 +29,9 @@ import {
 } from "@/lib/guest-list/import";
 import { CSV_EXAMPLE, aiPrompt, downloadText } from "@/lib/guest-list/import-format";
 import { Chips } from "@/components/ui/chips";
-import { type Plan, TAG_KINDS, type TagKind, listIdFor, optionLabel, tagLabel, tagOptions } from "@/lib/guest-list/model";
+import { type Plan, TAG_KINDS, type TagKind, listIdFor, needsPartnerNames, optionLabel, readsAsPlaceholder, tagLabel, tagOptions } from "@/lib/guest-list/model";
 
+import { PartnerNamesCard } from "./partner-names";
 import { Modal, haptic } from "./ui";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -216,7 +217,8 @@ function ChooseBody({
     const s = plan.settings;
     const text = aiPrompt({
       lists: s.splitBy === "custom" ? plan.lists.map((l) => l.name) : [],
-      whose: s.whose.map((o) => optionLabel(s, o)),
+      named: !needsPartnerNames(s),
+      whose: s.whose.filter((o) => !readsAsPlaceholder(s, o)).map((o) => optionLabel(s, o)),
       relations: s.relations.map((o) => optionLabel(s, o)),
     });
     try {
@@ -465,6 +467,8 @@ function PreviewBody({
             </p>
           </div>
         )}
+
+        {(unmatched.length > 0 || untagged.whose > 0) && needsPartnerNames(plan.settings) && <PartnerNamesCard plan={plan} compact />}
 
         {(unmatched.length > 0 || untagged.whose > 0 || untagged.relation > 0) && (
           <div className="divide-y rounded-lg border">

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 import { addParty, deleteParty, knownBounds, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
 import { mergedOrder, partyHeadcount, unrankedParties } from "@/lib/guest-list/counting";
-import { type Party, type Plan } from "@/lib/guest-list/model";
+import { type Party, type Plan, needsPartnerNames } from "@/lib/guest-list/model";
 import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, skip, startPlacement, undo } from "@/lib/guest-list/placement";
 import { samplePlan } from "@/lib/guest-list/sample";
 
@@ -17,6 +17,7 @@ import { AccountButton, AccountLayer } from "./account";
 import { CompareView, HintPicker } from "./compare";
 import { ImportSheet } from "./import-sheet";
 import { PartyForm } from "./party-form";
+import { PartnerNamesCard } from "./partner-names";
 import { PartySheet } from "./party-sheet";
 import { PlanProvider, usePlanStore } from "./plan-store";
 import { RankingView } from "./ranking-view";
@@ -198,8 +199,9 @@ function RankerApp() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pt-6 pb-24 sm:px-6 sm:pt-10">
+      <main className="mx-auto max-w-5xl overflow-x-clip px-4 pt-6 pb-24 sm:px-6 sm:pt-10">
         <div key={comparing ? "compare" : tab} className={comparing ? "animate-rise" : tabDir > 0 ? "animate-from-right" : "animate-from-left"}>
+          {tab !== "setup" && !comparing && plan.parties.length > 0 && needsPartnerNames(plan.settings) && <PartnerNamesCard plan={plan} className="mb-6" />}
           {tab === "rank" &&
             (placement ? (
               <CompareView

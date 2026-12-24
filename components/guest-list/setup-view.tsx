@@ -87,10 +87,11 @@ export function SetupView({ plan, onImport }: { plan: Plan; onImport: () => void
         <Card className="grid gap-3 p-5 sm:grid-cols-2">
           {([0, 1] as const).map((i) => (
             <label key={i} className="space-y-2">
-              <span className="block text-sm font-medium">Partner {i + 1}</span>
+              <span className="block text-sm font-medium">{i === 0 ? "One partner" : "The other partner"}</span>
               <CommitInput
                 value={s.partners[i]}
-                placeholder={i === 0 ? "Alex" : "Sam"}
+                placeholder="First name"
+                autoComplete="off"
                 autoCapitalize="words"
                 onCommit={(v) => update((p) => setPartners(p, i === 0 ? [v, p.settings.partners[1]] : [p.settings.partners[0], v]))}
               />

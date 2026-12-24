@@ -126,9 +126,11 @@ export function setPartners(plan: Plan, partners: [string, string]): Plan {
   const before = partnerNames(plan.settings);
   const settings = { ...plan.settings, partners };
   const after = partnerNames(settings);
+  // One pass, so trading the two names doesn't turn both lists into the same one.
+  const escape = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const old = new RegExp(`(?:(${escape(before[0])})|${escape(before[1])})(?='s)`, "g");
   const lists = plan.lists.map((l) => {
-    let name = l.name;
-    for (const i of [0, 1]) if (before[i] !== after[i] && before[i]) name = name.split(`${before[i]}'s`).join(`${after[i]}'s`);
+    const name = l.name.replace(old, (_, first?: string) => (first ? after[0] : after[1]));
     return name === l.name ? l : { ...l, name };
   });
   return { ...plan, settings, lists };

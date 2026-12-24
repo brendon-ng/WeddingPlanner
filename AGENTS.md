@@ -20,6 +20,8 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
   breakdowns at any cutoff and, when `settings.splitBy` names a tag, which list
   a party is ranked on (`listIdFor`). Switching how lists split keeps every
   order already decided (`setLists`, `plan.known`).
+- Say the partners' names (`partnerNames`, `optionLabel`), never "Partner 1".
+  While a name is missing, `partner-names.tsx` asks for it.
 - `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`
   (plan updates), `placement.ts` (pairwise binary insertion), `counting.ts`
   (seat counts, merged order across lists by share, venue cutoffs).
