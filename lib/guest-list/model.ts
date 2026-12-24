@@ -72,6 +72,36 @@ export function partnerNames(s: Settings): [string, string] {
   return [s.partners[0]?.trim() || "Partner 1", s.partners[1]?.trim() || "Partner 2"];
 }
 
+/** Whether a choice still reads "Partner 1" or "Partner 2": that partner has no name yet and the choice wasn't renamed. */
+export function readsAsPlaceholder(s: Settings, o: TagOption): boolean {
+  const i = o.id === "p1" || o.id === "p1-parents" ? 0 : o.id === "p2" || o.id === "p2-parents" ? 1 : null;
+  return i !== null && !o.name.trim() && !s.partners[i].trim();
+}
+
+/** Whether to ask for the couple's names, because some choice still reads "Partner 1". */
+export function needsPartnerNames(s: Settings): boolean {
+  return s.whose.some((o) => readsAsPlaceholder(s, o));
+}
+
+/**
+ * Best guesses for the partners' first names, to confirm rather than apply:
+ * what's already set, then a renamed "Partner 1" choice, then the names on the
+ * accounts sharing the list. An unknown name is "".
+ */
+export function suggestPartnerNames(s: Settings, accountNames: string[] = []): [string, string] {
+  const out = [0, 1].map((i) => s.partners[i].trim() || s.whose.find((o) => o.id === `p${i + 1}`)?.name.trim() || "") as [string, string];
+  for (const full of accountNames) {
+    const first = full.trim().split(/\s+/)[0] ?? "";
+    // Accounts with no name fall back to an email's first half or "Partner"; neither is worth suggesting.
+    if (!/^\p{L}[\p{L}'’-]*$/u.test(first) || first === "Partner") continue;
+    if (out.some((n) => n.toLowerCase() === first.toLowerCase())) continue;
+    const free = out.indexOf("");
+    if (free < 0) break;
+    out[free] = first;
+  }
+  return out;
+}
+
 export function tagOptions(s: Settings, kind: TagKind): TagOption[] {
   return kind === "whose" ? s.whose : s.relations;
 }
@@ -119,7 +149,7 @@ export type Settings = {
   /** Percent of invited guests expected to decline, 0–50. */
   declinePercent: number;
   venueSizes: number[];
-  /** The couple's first names, used to label whose guest a party is. Blank shows "Partner 1/2". */
+  /** The couple's first names, used to label whose guest a party is. Blank shows "Partner 1/2" and the app asks (`needsPartnerNames`). */
   partners: [string, string];
   /** Choices for "whose guest", in display order. */
   whose: TagOption[];

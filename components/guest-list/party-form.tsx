@@ -9,8 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { Chips } from "@/components/ui/chips";
-import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, type Settings, TAG_KINDS, listIdFor, newId, optionLabel, tagOptions } from "@/lib/guest-list/model";
+import { AGE_CLASSES, type AgeClass, type Guest, type Party, type Plan, type Settings, TAG_KINDS, listIdFor, needsPartnerNames, newId, optionLabel, tagOptions } from "@/lib/guest-list/model";
 
+import { PartnerNamesCard } from "./partner-names";
 import { Modal, haptic, revealGroup, useIsPhone } from "./ui";
 
 const label = "text-sm font-medium";
@@ -351,6 +352,7 @@ export function PartyForm({
               <p className={label}>
                 {title} {!picksList && <span className="font-normal text-muted-foreground">· optional</span>}
               </p>
+              {kind === "whose" && needsPartnerNames(plan.settings) && <PartnerNamesCard plan={plan} compact />}
               <Chips
                 aria-label={title}
                 value={kind === "whose" ? draft.whose : draft.relation}

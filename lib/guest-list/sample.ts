@@ -58,6 +58,6 @@ export function samplePlan(): Plan {
     title: "Sample wedding",
     parties,
     ranks,
-    settings: { ...plan.settings, venueSizes: [25, 35, 45] },
+    settings: { ...plan.settings, partners: ["Alex", "Sam"], venueSizes: [25, 35, 45] },
   };
 }
