@@ -114,6 +114,7 @@ export function Modal({
   subtitle,
   onClose,
   children,
+  notice,
   footer,
   form,
   closeLabel = "Cancel",
@@ -122,6 +123,8 @@ export function Modal({
   subtitle?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
+  /** A strip pinned between the content and the footer, so it stays in view above the keyboard. */
+  notice?: React.ReactNode;
   footer?: React.ReactNode;
   /** A form: on phones, a full-screen page that stays above the keyboard, footer pinned at the bottom. */
   form?: boolean;
@@ -194,6 +197,9 @@ export function Modal({
           {subtitle && <div className="mb-5 text-sm text-muted-foreground">{subtitle}</div>}
           {children}
         </div>
+        <div role="status" className="shrink-0">
+          {notice}
+        </div>
         {/* A `form` page keeps its footer buttons in a bar along the bottom, above the keyboard. */}
         {/* Slim (48px) so it takes little room above the keyboard; the home-indicator inset only applies when the keyboard is down. */}
         {footer && (
@@ -242,6 +248,9 @@ export function Modal({
           </Button>
         </div>
         <div data-modal-body className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-5 sm:px-6 sm:pb-6">{children}</div>
+        <div role="status" className="shrink-0">
+          {notice}
+        </div>
         {footer && (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}

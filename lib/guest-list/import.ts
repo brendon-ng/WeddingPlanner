@@ -9,6 +9,7 @@
  * person ("Priya Shah") or a party ("Joe & Jane Smith +1", "The Nguyens (3)").
  * Whatever had to be guessed is flagged so the preview can show it.
  */
+import { type MatchLevel, findMatches } from "./duplicates";
 import {
   type AgeClass,
   type Guest,
@@ -813,11 +814,11 @@ export type DraftCheck = {
   existing?: string;
   /** Repeats an earlier party in the same file. */
   repeat?: boolean;
-  /** Named guests that also appear in another party (in the file or the list). */
-  overlap: string[];
+  /** Another party this one looks like without being an exact repeat: a typo, a nickname, a different size. */
+  similar?: { name: string; level: MatchLevel; inFile: boolean };
 };
 
-/** Finds parties that are already on the list or repeated in the file. */
+/** Finds parties that are already on the list or repeated in the file, exactly or nearly. */
 export function checkDrafts(drafts: DraftParty[], plan: Plan): Map<string, DraftCheck> {
   const partyByName = new Map<string, string>();
   const guestHome = new Map<string, string>();
@@ -826,7 +827,7 @@ export function checkDrafts(drafts: DraftParty[], plan: Plan): Map<string, Draft
     for (const g of p.guests) if (!g.plusOne) guestHome.set(normName(g.name), p.name);
   }
   const seenParty = new Set<string>();
-  const seenGuest = new Map<string, string>();
+  const earlier: DraftParty[] = [];
   const out = new Map<string, DraftCheck>();
   for (const d of drafts) {
     const people = d.guests.filter((g) => !g.plusOne && !g.unnamed).map((g) => normName(g.name)).filter((n) => n && !GENERIC.test(n));
@@ -838,13 +839,15 @@ export function checkDrafts(drafts: DraftParty[], plan: Plan): Map<string, Draft
     }
     const repeat = !existing && seenParty.has(pn + "|" + people.join(","));
     seenParty.add(pn + "|" + people.join(","));
-    const overlap = existing || repeat ? [] : people.filter((n) => guestHome.has(n) || seenGuest.has(n));
-    for (const n of people) if (!seenGuest.has(n)) seenGuest.set(n, d.name);
-    out.set(d.key, {
-      existing,
-      repeat,
-      overlap: overlap.map((n) => d.guests.find((g) => normName(g.name) === n)?.name ?? n),
-    });
+    let similar: DraftCheck["similar"];
+    if (!existing && !repeat) {
+      const onList = findMatches(d, plan.parties)[0];
+      const inFile = findMatches(d, earlier)[0];
+      const best = inFile && inFile.match.score > (onList?.match.score ?? 0) ? inFile : onList;
+      if (best) similar = { name: best.party.name, level: best.match.level, inFile: best === inFile };
+    }
+    earlier.push(d);
+    out.set(d.key, { existing, repeat, similar });
   }
   return out;
 }
