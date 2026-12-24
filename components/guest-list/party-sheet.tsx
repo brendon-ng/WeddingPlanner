@@ -20,6 +20,7 @@ export function PartySheet({
   onEdit,
   onRerank,
   onNudge,
+  onLineHere,
   onDelete,
 }: {
   plan: Plan;
@@ -29,6 +30,8 @@ export function PartySheet({
   onEdit: () => void;
   onRerank: () => void;
   onNudge: (delta: -1 | 1) => void;
+  /** Draws the cutoff line right below this party. */
+  onLineHere: () => void;
   onDelete: () => void;
 }) {
   const h = partyHeadcount(party, plan.settings);
@@ -77,9 +80,20 @@ export function PartySheet({
               #{entry.position}
               {plan.lists.length > 1 ? " overall" : ""} · seats needed through here
             </p>
-            <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
-              <AnimatedNumber value={entry.cumulative.seats} />
-            </p>
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <p className="text-3xl font-semibold tracking-tight tabular-nums">
+                <AnimatedNumber value={entry.cumulative.seats} />
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  haptic();
+                  onLineHere();
+                }}
+              >
+                Draw the line here
+              </Button>
+            </div>
             <p className="mt-1 text-sm text-muted-foreground">
               {describeHeadcount(entry.cumulative)}
               {decline > 0 && ` · about ${expectedAttendance(entry.cumulative.seats, decline)} attend at ${decline}% declines`}

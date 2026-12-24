@@ -191,6 +191,46 @@ export function cutoffFor(order: MergedEntry[], capacity: number, declinePercent
   };
 }
 
+/** Smallest venue whose invites cover `seats`: the reverse of `inviteBudgetFor`. */
+export function capacityFor(seats: number, declinePercent: number): number {
+  let capacity = expectedAttendance(seats, declinePercent);
+  while (inviteBudgetFor(capacity, declinePercent) < seats) capacity++;
+  while (capacity > 0 && inviteBudgetFor(capacity - 1, declinePercent) >= seats) capacity--;
+  return capacity;
+}
+
+/**
+ * Where the couple draws the line on the list: at a number of seats, or at a
+ * spot (after the top N parties). Both hold what's typed, so a field can be
+ * empty, and the one not in use is kept for switching back.
+ */
+export type CutoffLine = { by: "seats" | "spot"; seats: string; spot: string };
+
+export function defaultLine(plan: Plan): CutoffLine {
+  const sizes = plan.settings.venueSizes;
+  return { by: "seats", seats: String(sizes[1] ?? sizes[0] ?? ""), spot: "" };
+}
+
+export type LineResult = Pick<CutoffResult, "included" | "firstOut" | "seatsUsed" | "seatsLeft">;
+
+/** Who is above the line, or null while its field is empty. A spot past the end means everyone. */
+export function cutoffAt(order: MergedEntry[], line: CutoffLine, declinePercent: number): LineResult | null {
+  const n = Number.parseInt(line[line.by], 10);
+  if (!(n > 0)) return null;
+  if (line.by === "seats") return cutoffFor(order, n, declinePercent);
+  const included = order.slice(0, n);
+  return { included, firstOut: order[n] ?? null, seatsUsed: included[included.length - 1]?.cumulative.seats ?? 0, seatsLeft: 0 };
+}
+
+/** Switches how the line is set without moving it. A seat number that still gives the same line is kept. */
+export function switchLine(order: MergedEntry[], line: CutoffLine, by: CutoffLine["by"], declinePercent: number): CutoffLine {
+  const cut = cutoffAt(order, line, declinePercent);
+  if (by === line.by || !cut) return { ...line, by };
+  if (by === "spot") return { ...line, by, spot: String(Math.max(1, cut.included.length)) };
+  const same = cutoffAt(order, { ...line, by }, declinePercent)?.included.length === cut.included.length;
+  return { ...line, by, seats: same ? line.seats : String(capacityFor(cut.seatsUsed, declinePercent)) };
+}
+
 /** Cutoff → venue: seats needed to invite everyone through `position` (1-based). */
 export function seatsThrough(order: MergedEntry[], position: number): Headcount {
   return order[position - 1]?.cumulative ?? { ...ZERO };

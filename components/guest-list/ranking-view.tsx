@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronRight, ListFilter, X } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { ChevronRight, GripHorizontal, ListFilter, X } from "lucide-react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,28 +10,46 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
-import { type MergedEntry, cutoffFor, everyone, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList, totalOf } from "@/lib/guest-list/counting";
-import { type Plan, TAG_KINDS, type TagKind, optionLabel, tagLabel, tagOptions } from "@/lib/guest-list/model";
+import { type CutoffLine, type MergedEntry, cutoffAt, everyone, expectedAttendance, inviteBudgetFor, mergedOrder, partyHeadcount, rankedForList, switchLine, totalOf } from "@/lib/guest-list/counting";
+import { type Plan, TAG_KINDS, type TagKind, optionLabel, partyTags, tagLabel, tagOptions } from "@/lib/guest-list/model";
 
 import { useFlip } from "@/components/ui/motion";
-import { PageHeader, SeatBadge } from "./ui";
+import { Breakdowns, anyTagged } from "./breakdown";
+import { PageHeader, PartyLines, SeatBadge, haptic } from "./ui";
 
 /**
  * The ranking. "Overall" merges every list by seat share and shows a running
  * seat total, so any row answers "how big a venue to invite everyone through here?".
- * A venue size draws the line.
+ * The line goes at a number of seats or at a spot in the list (typed, dragged,
+ * or picked from a party), and shows how the seats above it split.
  */
-export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen: (partyId: string) => void; highlightId: string | null }) {
-  const [view, setView] = useState<string>("overall");
-  const [lineAt, setLineAt] = useState<string>(String(plan.settings.venueSizes[1] ?? plan.settings.venueSizes[0] ?? ""));
+export function RankingView({
+  plan,
+  line,
+  onLine,
+  view,
+  onView,
+  onOpen,
+  highlightId,
+}: {
+  plan: Plan;
+  line: CutoffLine;
+  onLine: (line: CutoffLine) => void;
+  /** "overall" or a list id. */
+  view: string;
+  onView: (view: string) => void;
+  onOpen: (partyId: string) => void;
+  highlightId: string | null;
+}) {
   const order = useMemo(() => mergedOrder(plan), [plan]);
   const [filtering, setFiltering] = useState(false);
   const [filter, setFilter] = useState<{ kind: TagKind; id: string } | null>(null);
-  const flipKey = order.map((e) => e.party.id).join() + "|" + lineAt + "|" + view + "|" + (filter ? `${filter.kind}:${filter.id}` : "");
+  const decline = plan.settings.declinePercent;
+  const cut = cutoffAt(order, line, decline);
+  const bySeats = line.by === "seats";
+  const capacity = Number.parseInt(line.seats, 10);
+  const flipKey = order.map((e) => e.party.id).join() + "|" + (cut?.included.length ?? "") + "|" + view + "|" + (filter ? `${filter.kind}:${filter.id}` : "");
   const list = useFlip<HTMLOListElement>(flipKey);
-  const capacity = Number.parseInt(lineAt, 10);
-  const cut = Number.isFinite(capacity) && capacity > 0 ? cutoffFor(order, capacity, plan.settings.declinePercent) : null;
-  const listName = (id: string) => plan.lists.find((l) => l.id === id)?.name ?? "";
   const multi = plan.lists.length > 1;
   const activeView = view !== "overall" && !plan.lists.some((l) => l.id === view) ? "overall" : view;
   const tagOf = (kind: TagKind, p: { whose?: string; relation?: string }) => (kind === "whose" ? p.whose : p.relation);
@@ -42,7 +60,17 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
   const waiting = everyone(plan).unranked.filter((e) => !filter || tagOf(filter.kind, e.party) === filter.id);
   const waitingSeats = totalOf(waiting).seats;
   const shownIn = cut ? shown.filter((e) => e.position <= cut.included.length).reduce((n, e) => n + e.headcount.seats, 0) : 0;
-  const firstOutShown = cut ? shown.find((e) => e.position > cut.included.length) : undefined;
+  // Rows above the line, of the ones showing.
+  const above = cut ? shown.filter((e) => e.position <= cut.included.length).length : 0;
+  const seatsText = (n: number) => `${n} ${n === 1 ? "seat" : "seats"}`;
+  const all = waitingSeats > 0 ? "Everyone ranked" : "Everyone";
+  const cutLabel = !cut
+    ? ""
+    : bySeats
+      ? cut.firstOut
+        ? seatsText(capacity)
+        : `${all} fits in ${capacity}`
+      : `${cut.firstOut ? `Top ${cut.included.length}` : all} · ${seatsText(cut.seatsUsed)}`;
 
   if (order.length === 0) {
     return (
@@ -57,24 +85,51 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
     );
   }
 
+  const row = (e: MergedEntry, i: number) => (
+    <Row
+      key={e.party.id}
+      entry={e}
+      first={i === 0}
+      out={!!cut && e.position > cut.included.length}
+      flash={e.party.id === highlightId}
+      tags={partyTags(plan, e.party)}
+      onOpen={onOpen}
+    />
+  );
+
   return (
     <div className="space-y-5">
       <PageHeader title="Who makes the cut" description="Everyone ranked, best first, with a running seat total.">
         {activeView === "overall" && (
-          <label className="flex items-center gap-2 text-sm">
-            <span className="font-medium whitespace-nowrap">Draw the line at</span>
+          <div className="flex items-center gap-2 text-sm">
+            <span className="mr-auto font-medium whitespace-nowrap">Draw the line at</span>
+            <Segmented
+              aria-label="Set the line by"
+              className="h-10 sm:h-9"
+              value={line.by}
+              onChange={(by) => {
+                haptic(5);
+                onLine(switchLine(order, line, by, decline));
+              }}
+              options={[
+                { value: "seats", label: "Seats", title: "A number of seats" },
+                { value: "spot", label: "Spot", title: "A spot in the list" },
+              ]}
+            />
             <Input
-              className="w-20 text-right tabular-nums"
+              className="w-18 shrink-0 text-right tabular-nums"
               inputMode="numeric"
               enterKeyHint="done"
-              value={lineAt}
-              placeholder="120"
-              aria-label="Venue seats"
-              onChange={(e) => setLineAt(e.target.value.replace(/\D/g, "").slice(0, 5))}
+              value={line[line.by]}
+              placeholder={bySeats ? "120" : String(order.length)}
+              aria-label={bySeats ? "Venue seats" : `How many parties make the cut, out of ${order.length}`}
+              onChange={(e) => {
+                const typed = e.target.value.replace(/\D/g, "").slice(0, 5);
+                onLine({ ...line, [line.by]: !bySeats && Number(typed) > order.length ? String(order.length) : typed });
+              }}
               onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
             />
-            <span className="text-muted-foreground">seats</span>
-          </label>
+          </div>
         )}
       </PageHeader>
 
@@ -83,7 +138,7 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
           <Segmented
             aria-label="Which list"
             value={activeView}
-            onChange={setView}
+            onChange={onView}
             options={[{ id: "overall", name: "Overall" }, ...plan.lists].map((l) => ({ value: l.id, label: l.name }))}
           />
         </div>
@@ -132,31 +187,32 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
           )}
           {cut && !filter && (
             <p className="text-sm text-muted-foreground">
-              {plan.settings.declinePercent > 0 &&
-                `At ${plan.settings.declinePercent}% declines you can invite ${inviteBudgetFor(capacity, plan.settings.declinePercent)} for ${capacity} seats. `}
+              {bySeats && decline > 0 && `At ${decline}% declines you can invite ${inviteBudgetFor(capacity, decline)} for ${capacity} seats. `}
               <span className="font-medium text-foreground">
                 {cut.included.length} of {order.length} parties
               </span>{" "}
-              make the cut · {cut.seatsUsed} seats{cut.seatsLeft > 0 && cut.firstOut ? `, ${cut.seatsLeft} spare` : ""}
+              make the cut · {seatsText(cut.seatsUsed)}{cut.seatsLeft > 0 && cut.firstOut ? `, ${cut.seatsLeft} spare` : ""}
+              {!bySeats && decline > 0 && `, about ${expectedAttendance(cut.seatsUsed, decline)} attend at ${decline}% declines`}
             </p>
           )}
           <Card className="overflow-hidden p-0">
-            <ol ref={list}>
-            {shown.map((e, i) => (
-              <Fragment key={e.party.id}>
-                {cut && firstOutShown?.party.id === e.party.id && <CutLine label={`${capacity} seats`} />}
-                <Row
-                  entry={e}
-                  first={i === 0}
-                  out={!!cut && e.position > cut.included.length}
-                  flash={e.party.id === highlightId}
-                  detail={[multi ? listName(e.party.listId) : null, tagLabel(plan.settings, "whose", e.party.whose)]}
-                  onOpen={onOpen}
+            <ol ref={list} className="[overflow-anchor:none]">
+              {shown.slice(0, above).map(row)}
+              {/* One keyed element that moves between the rows, so dragging it never recreates it. */}
+              {cut && shown.length > 0 && (
+                <CutLine
+                  key="cut"
+                  label={cutLabel}
+                  plan={plan}
+                  included={cut.included}
+                  rows={list}
+                  above={above}
+                  count={shown.length}
+                  onMove={(n) => onLine({ ...line, by: "spot", spot: String(shown[n - 1].position) })}
                 />
-              </Fragment>
-            ))}
-            {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one ranked has this tag.</li>}
-            {cut && !firstOutShown && shown.length > 0 && <CutLine label={cut.firstOut ? `${capacity} seats` : `Everyone ${waitingSeats > 0 ? "ranked " : ""}fits in ${capacity}`} />}
+              )}
+              {shown.slice(above).map((e, i) => row(e, above + i))}
+              {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one ranked has this tag.</li>}
             </ol>
           </Card>
         </>
@@ -167,12 +223,175 @@ export function RankingView({ plan, onOpen, highlightId }: { plan: Plan; onOpen:
   );
 }
 
-function CutLine({ label }: { label: string }) {
+/** How close to the edge of the screen a drag starts scrolling the page, in px. */
+const EDGE = 110;
+
+/**
+ * Lets the line be dragged by its handle, or moved with the arrow keys. Works
+ * from row heights alone, so the line's own height never makes it jitter, and
+ * scrolls the page when held near the top or bottom.
+ */
+function useLineDrag({ rows, above, count, onMove }: { rows: RefObject<HTMLOListElement | null>; above: number; count: number; onMove: (n: number) => void }) {
+  const [dragging, setDragging] = useState(false);
+  const handle = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const stop = useRef<(() => void) | null>(null);
+  const latest = useRef({ above, onMove });
+  useEffect(() => {
+    latest.current = { above, onMove };
+  });
+  useEffect(() => () => stop.current?.(), []);
+
+  // Moving the line down the list takes it out of the page for a moment, which drops focus.
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    handle.current?.focus({ preventScroll: true });
+    handle.current?.scrollIntoView({ block: "nearest" });
+  }, [above]);
+
+  const start = (e: React.PointerEvent) => {
+    const root = rows.current;
+    if (!root || e.button !== 0 || stop.current) return;
+    /** Where the line would sit after each row: tops[n] is below n rows. */
+    const tops = () => {
+      const out = [0];
+      root.querySelectorAll<HTMLElement>('[data-flip]:not([data-flip="cut"])').forEach((el) => out.push(out[out.length - 1] + el.offsetHeight));
+      return out;
+    };
+    const startY = e.clientY;
+    const grab = startY - root.getBoundingClientRect().top - tops()[above];
+    let y = startY;
+    let at = above;
+    let moved = false;
+    let frame = 0;
+
+    const follow = () => {
+      const want = y - grab - root.getBoundingClientRect().top;
+      const t = tops();
+      let n = 1;
+      for (let i = 2; i < t.length; i++) if (Math.abs(t[i] - want) < Math.abs(t[n] - want)) n = i;
+      if (n === at) return;
+      at = n;
+      haptic(4);
+      latest.current.onMove(n);
+    };
+    const tick = () => {
+      const up = EDGE - y;
+      const down = y - (window.innerHeight - EDGE);
+      const by = up > 0 ? -up : down > 0 ? down : 0;
+      if (by !== 0) {
+        window.scrollBy(0, Math.max(-16, Math.min(16, by / 6)));
+        follow();
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    const onPointer = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      y = ev.clientY;
+      if (!moved) {
+        if (Math.abs(y - startY) < 4) return;
+        moved = true;
+        setDragging(true);
+        frame = requestAnimationFrame(tick);
+      }
+      follow();
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId === e.pointerId) stop.current?.();
+    };
+    // Captured on the list, not the handle: the handle moves in the page as the line does.
+    root.setPointerCapture(e.pointerId);
+    root.addEventListener("pointermove", onPointer);
+    root.addEventListener("pointerup", end);
+    root.addEventListener("pointercancel", end);
+    root.addEventListener("lostpointercapture", end);
+    stop.current = () => {
+      stop.current = null;
+      cancelAnimationFrame(frame);
+      root.removeEventListener("pointermove", onPointer);
+      root.removeEventListener("pointerup", end);
+      root.removeEventListener("pointercancel", end);
+      root.removeEventListener("lostpointercapture", end);
+      setDragging(false);
+    };
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const to = { ArrowUp: above - 1, ArrowDown: above + 1, Home: 1, End: count }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const n = Math.min(count, Math.max(1, to));
+    if (n === above) return;
+    refocus.current = true;
+    onMove(n);
+  };
+
+  return { dragging, handle, start, onKeyDown };
+}
+
+/**
+ * The line itself, with how the seats above it split by list and tag. The
+ * split always covers everyone above the line, even while filtering.
+ */
+function CutLine({
+  label,
+  plan,
+  included,
+  rows,
+  above,
+  count,
+  onMove,
+}: {
+  label: string;
+  plan: Plan;
+  included: MergedEntry[];
+  rows: RefObject<HTMLOListElement | null>;
+  /** Rows showing above the line, and in all. */
+  above: number;
+  count: number;
+  /** Puts the line below the nth row showing. */
+  onMove: (n: number) => void;
+}) {
+  const seats = totalOf(included).seats;
+  const splits = seats > 0 && (plan.lists.length > 1 || anyTagged(included, "whose") || anyTagged(included, "relation"));
+  const { dragging, handle, start, onKeyDown } = useLineDrag({ rows, above, count, onMove });
   return (
-    <li data-flip="cut" className="relative z-10 flex items-center gap-3 border-t border-brand/40 bg-brand-soft px-4 py-2" aria-label={`Cutoff: ${label}`}>
-      <span className="h-px flex-1 bg-brand/50" aria-hidden />
-      <span className="text-xs font-medium text-brand tabular-nums">Cutoff · {label}</span>
-      <span className="h-px flex-1 bg-brand/50" aria-hidden />
+    <li data-flip="cut" className={cn("relative z-10 border-t border-brand/40 bg-card transition-shadow duration-200", dragging && "shadow-lg")}>
+      <div className="flex items-center gap-2 bg-brand-soft px-4 sm:px-5">
+        <span className="h-px flex-1 bg-brand/50" aria-hidden />
+        <button
+          ref={handle}
+          type="button"
+          role="slider"
+          aria-orientation="vertical"
+          aria-label="Cutoff line"
+          aria-valuemin={1}
+          aria-valuemax={count}
+          aria-valuenow={above}
+          aria-valuetext={label}
+          title="Drag to move the line"
+          onPointerDown={start}
+          onKeyDown={onKeyDown}
+          className={cn(
+            "relative my-1 inline-flex h-8 touch-none items-center gap-1.5 rounded-full px-3 text-xs font-medium text-brand tabular-nums outline-none select-none",
+            "transition-[background-color,box-shadow,transform] duration-150 after:absolute after:-inset-x-2 after:-inset-y-1.5 after:content-[''] hover:bg-brand/10 focus-visible:ring-[3px] focus-visible:ring-brand/40",
+            dragging ? "scale-105 cursor-grabbing bg-background shadow-sm hover:bg-background" : "cursor-grab active:scale-95 active:bg-brand/15",
+          )}
+        >
+          <GripHorizontal className="size-4 opacity-70" aria-hidden />
+          Cutoff · {label}
+        </button>
+        <span className="h-px flex-1 bg-brand/50" aria-hidden />
+      </div>
+      {splits && (
+        <div className="px-4 py-4 sm:px-5">
+          <p className="text-sm font-medium tabular-nums">
+            Who fills the {seats} {seats === 1 ? "seat" : "seats"} above the line
+          </p>
+          <Breakdowns compact entries={included} lists={plan.lists} settings={plan.settings} className="mt-3 sm:auto-cols-fr sm:grid-flow-col sm:gap-8" />
+        </div>
+      )}
     </li>
   );
 }
@@ -186,15 +405,14 @@ function Row({
   first,
   out,
   flash,
-  detail,
+  tags,
   onOpen,
 }: {
   entry: MergedEntry;
   first: boolean;
   out: boolean;
   flash: boolean;
-  /** List and tag labels shown before the guests, when there are any. */
-  detail: (string | null)[];
+  tags: string[];
   onOpen: (id: string) => void;
 }) {
   const { party } = entry;
@@ -202,10 +420,7 @@ function Row({
     <li data-flip={party.id} className={cn("bg-card", !first && "border-t")}>
       <button onClick={() => onOpen(party.id)} className={cn(rowBtn, out && "opacity-45", flash && "animate-flash")}>
         <span className={posCls}>{entry.position}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{party.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{[...new Set(detail.filter(Boolean))].concat(guestSummary(party.guests)).join(" · ")}</span>
-        </span>
+        <PartyLines name={party.name} detail={guestSummary(party.guests)} tags={tags} />
         <span className="flex shrink-0 flex-col items-end gap-0.5">
           <SeatBadge seats={entry.headcount.seats} />
           <span className="text-[11px] text-muted-foreground tabular-nums" title="Seats needed through here">
@@ -238,10 +453,7 @@ function ListRanking({ plan, listId, order, onOpen }: { plan: Plan; listId: stri
           <li key={p.id} data-flip={p.id} className={cn("bg-card", i !== 0 && "border-t")}>
             <button onClick={() => onOpen(p.id)} className={rowBtn}>
               <span className={posCls}>{r.n}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{p.name}</span>
-                <span className="block text-xs text-muted-foreground">#{pos.get(p.id)} overall</span>
-              </span>
+              <PartyLines name={p.name} detail={`#${pos.get(p.id)} overall`} tags={partyTags(plan, p, { list: false })} />
               <span className="flex shrink-0 flex-col items-end gap-0.5">
                 <SeatBadge seats={r.own} />
                 <span className="text-[11px] text-muted-foreground tabular-nums">{r.seats} on list</span>
