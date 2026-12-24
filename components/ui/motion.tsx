@@ -11,29 +11,51 @@ const SPRING = "cubic-bezier(0.22, 1, 0.36, 1)";
 /**
  * Animates children of `ref` that carry `data-flip` from where they were to
  * where they are now whenever `key` changes (FLIP), so reordered rows glide
- * into place instead of jumping.
+ * into place instead of jumping. Positions are measured within `ref`, so
+ * scrolling between changes doesn't count as movement, and a change that lands
+ * mid-glide carries on from where each row is on screen.
  */
 export function useFlip<T extends HTMLElement>(key: unknown, { enter = true }: { enter?: boolean } = {}) {
   const ref = useRef<T>(null);
   const prev = useRef(new Map<string, { x: number; y: number }>());
+  const running = useRef(new Map<HTMLElement, Animation>());
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    const items = root.querySelectorAll<HTMLElement>("[data-flip]");
-    const next = new Map<string, { x: number; y: number }>();
-    items.forEach((el) => {
-      const r = el.getBoundingClientRect();
-      next.set(el.dataset.flip!, { x: r.left, y: r.top });
-    });
+    const items = [...root.querySelectorAll<HTMLElement>("[data-flip]")];
+    const base = root.getBoundingClientRect();
+    const measure = () =>
+      items.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left - base.left, y: r.top - base.top };
+      });
+    const gliding = running.current;
+    const onScreen = gliding.size ? measure() : null;
+    gliding.forEach((a) => a.cancel());
+    const settled = measure();
+    const next = new Map(items.map((el, i) => [el.dataset.flip!, settled[i]]));
+    const play = (el: HTMLElement, frames: Keyframe[], duration: number) => {
+      const a = el.animate(frames, { duration, easing: SPRING });
+      gliding.set(el, a);
+      a.onfinish = () => {
+        if (gliding.get(el) === a) gliding.delete(el);
+      };
+    };
+    const wasGliding = new Set(gliding.keys());
+    gliding.clear();
     if (!reducedMotion() && prev.current.size) {
-      items.forEach((el) => {
+      items.forEach((el, i) => {
         const before = prev.current.get(el.dataset.flip!);
-        const after = next.get(el.dataset.flip!)!;
+        const after = settled[i];
         if (before === undefined) {
-          if (enter) el.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: SPRING });
-        } else if (Math.abs(before.x - after.x) > 1 || Math.abs(before.y - after.y) > 1) {
-          el.animate([{ transform: `translate(${before.x - after.x}px, ${before.y - after.y}px)` }, { transform: "none" }], { duration: 380, easing: SPRING });
+          if (enter) play(el, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], 260);
+          return;
         }
+        // How far an unfinished glide still was from its old spot.
+        const left = onScreen && wasGliding.has(el) ? { x: onScreen[i].x - after.x, y: onScreen[i].y - after.y } : { x: 0, y: 0 };
+        const dx = before.x + left.x - after.x;
+        const dy = before.y + left.y - after.y;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) play(el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], 380);
       });
     }
     prev.current = next;

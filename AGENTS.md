@@ -21,6 +21,9 @@ see where the line falls for any venue size. It lives at `/` (`app/page.tsx`).
   a party is ranked on (`listIdFor`). `whole-list.tsx` counts everyone, ranked or
   not: people add most parties before ranking, so say which group a number covers. Switching how lists split keeps every
   order already decided (`setLists`, `plan.known`).
+- On the List tab the cutoff line sits at a number of seats or at a spot in the
+  list (`CutoffLine` in `counting.ts`): typed, dragged, or set from a party's
+  sheet. The breakdown under it covers everyone above the line.
 - Say the partners' names (`partnerNames`, `optionLabel`), never "Partner 1".
   While a name is missing, `partner-names.tsx` asks for it.
 - `lib/guest-list/` is pure logic: `model.ts` (types, presets), `actions.ts`

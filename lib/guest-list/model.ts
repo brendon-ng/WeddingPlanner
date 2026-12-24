@@ -119,6 +119,20 @@ export function tagLabel(s: Settings, kind: TagKind, id: string | undefined): st
   return o ? optionLabel(s, o) : null;
 }
 
+/**
+ * The labels to show on a party: its list, then its tags, each label once. The
+ * list only shows when the couple picks it by hand; when a tag decides the
+ * list, the tag already says it.
+ */
+export function partyTags(plan: Pick<Plan, "lists" | "settings">, party: Party, { list = true }: { list?: boolean } = {}): string[] {
+  const labels = [
+    list && plan.lists.length > 1 && plan.settings.splitBy === "custom" ? plan.lists.find((l) => l.id === party.listId)?.name : null,
+    tagLabel(plan.settings, "whose", party.whose),
+    tagLabel(plan.settings, "relation", party.relation),
+  ];
+  return [...new Set(labels.filter((l): l is string => !!l))];
+}
+
 export type GuestListBucket = {
   id: string;
   name: string;

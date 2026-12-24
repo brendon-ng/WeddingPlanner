@@ -8,9 +8,9 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 import { addParty, deleteParty, knownBounds, nudgeParty, placeParty, updateParty, updateSettings } from "@/lib/guest-list/actions";
-import { everyone, mergedOrder, partyHeadcount, totalOf, unrankedParties } from "@/lib/guest-list/counting";
+import { type CutoffLine, defaultLine, everyone, mergedOrder, partyHeadcount, totalOf, unrankedParties } from "@/lib/guest-list/counting";
 import { type Combined, combineParties, markDistinct, separateParties } from "@/lib/guest-list/duplicates";
-import { type Party, type Plan, needsPartnerNames } from "@/lib/guest-list/model";
+import { type Party, type Plan, needsPartnerNames, partyTags } from "@/lib/guest-list/model";
 import { type Answer, type Placement, type StartHint, answer, insertionIndex, isDone, skip, startPlacement, undo } from "@/lib/guest-list/placement";
 import { samplePlan } from "@/lib/guest-list/sample";
 
@@ -25,7 +25,7 @@ import { PlanProvider, usePlanStore } from "./plan-store";
 import { RankingView } from "./ranking-view";
 import { SetupView } from "./setup-view";
 import { AnimatedNumber, useFlip, useIndicator } from "@/components/ui/motion";
-import { Logo, PageHeader, SeatBadge, haptic } from "./ui";
+import { Logo, PageHeader, PartyLines, SeatBadge, TagPills, haptic } from "./ui";
 import { VenueView } from "./venue-view";
 import { WholeList } from "./whole-list";
 
@@ -67,6 +67,9 @@ function RankerApp() {
   const [hintFor, setHintFor] = useState<string | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
+  // The cutoff line and which list shows on the List tab, kept while moving between tabs. No line set yet means the default.
+  const [line, setLine] = useState<CutoffLine | null>(null);
+  const [listView, setListView] = useState("overall");
   // A "placed" confirmation (id), a count of parties that just arrived unranked (batch), or a new party folded into an old one.
   const [toast, setToast] = useState<{ id: string; key: number; leaving?: boolean; batch?: { count: number; how: "imported" | "added" }; combined?: Combined } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -233,7 +236,17 @@ function RankerApp() {
                 onTab={setTab}
               />
             ))}
-          {tab === "list" && <RankingView plan={plan} onOpen={setSheet} highlightId={toast?.id ?? null} />}
+          {tab === "list" && (
+            <RankingView
+              plan={plan}
+              line={line ?? defaultLine(plan)}
+              onLine={setLine}
+              view={listView}
+              onView={setListView}
+              onOpen={setSheet}
+              highlightId={toast?.id ?? null}
+            />
+          )}
           {tab === "venue" && <VenueView plan={plan} onOpen={setSheet} onSettings={(patch) => update((p) => updateSettings(p, patch))} />}
           {tab === "setup" && <SetupView plan={plan} onImport={() => setImporting(true)} />}
         </div>
@@ -362,6 +375,14 @@ function RankerApp() {
             setSheet(null);
             place(sheetParty);
           }}
+          onLineHere={() => {
+            const at = order.find((e) => e.party.id === sheetParty.id);
+            if (!at) return;
+            setLine({ ...(line ?? defaultLine(plan)), by: "spot", spot: String(at.position) });
+            setListView("overall");
+            setSheet(null);
+            setTab("list");
+          }}
           onNudge={(d) => update((p) => nudgeParty(p, sheetParty.id, d))}
           onDelete={() => {
             update((p) => deleteParty(p, sheetParty.id));
@@ -475,6 +496,7 @@ function RankHome({
               <p className="text-xs font-medium text-muted-foreground">Up next</p>
               <p className="truncate text-lg font-semibold">{next.name}</p>
               <p className="truncate text-sm text-muted-foreground">{guestNames(next)}</p>
+              <TagPills tags={partyTags(plan, next)} className="mt-2" />
             </div>
             <Button onClick={() => onPlace(next)} className="sm:w-auto">
               Start ranking <ChevronRight />
@@ -493,10 +515,7 @@ function RankHome({
                       className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left outline-none transition-[background-color,transform] duration-150 hover:bg-muted/50 focus-visible:bg-muted/50 active:scale-[0.99] active:bg-muted"
                       onClick={() => onOpen(p.id)}
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{p.name}</span>
-                        <span className="block truncate text-xs text-muted-foreground">{guestNames(p)}</span>
-                      </span>
+                      <PartyLines name={p.name} detail={guestNames(p)} tags={partyTags(plan, p)} />
                       <SeatBadge seats={partyHeadcount(p, plan.settings).seats} />
                     </button>
                     <Button variant="outline" size="sm" onClick={() => onPlace(p)}>

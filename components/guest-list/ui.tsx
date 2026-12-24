@@ -326,6 +326,35 @@ export function SeatBadge({ seats, className }: { seats: number; className?: str
   );
 }
 
+/** A party's tags as small, quiet pills, so they never read as guest names. */
+export function TagPills({ tags, className }: { tags: string[]; className?: string }) {
+  if (tags.length === 0) return null;
+  return (
+    <span className={cn("flex flex-wrap gap-1", className)}>
+      {tags.map((t) => (
+        <span key={t} className="max-w-40 truncate rounded-full border bg-muted/60 px-2 text-[11px] leading-[18px] font-medium text-muted-foreground">
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The text of a party's row: name, a detail line and tag pills. The pills
+ * follow the name on wider screens and sit on their own line on phones, where
+ * a name and two pills don't fit side by side.
+ */
+export function PartyLines({ name, detail, tags }: { name: string; detail: React.ReactNode; tags: string[] }) {
+  return (
+    <span className="grid min-w-0 flex-1 items-center sm:grid-cols-[minmax(0,auto)_minmax(min-content,1fr)] sm:gap-x-2">
+      <span className="truncate text-sm font-medium">{name}</span>
+      <span className="truncate text-xs text-muted-foreground sm:col-span-2 sm:row-start-2">{detail}</span>
+      <TagPills tags={tags} className="mt-1.5 sm:col-start-2 sm:row-start-1 sm:mt-0 sm:flex-nowrap" />
+    </span>
+  );
+}
+
 /** Small uppercase label above a heading or group. */
 export const eyebrow = "text-xs font-medium text-muted-foreground";
 
