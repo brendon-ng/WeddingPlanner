@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 import { mergedOrder, partyHeadcount } from "@/lib/guest-list/counting";
 import { type Combined, combineGuests, combineParties, compareParties, likelyPairs, markDistinct, matchReason, separateParties } from "@/lib/guest-list/duplicates";
-import { type Guest, type Party, type Plan, tagLabel } from "@/lib/guest-list/model";
+import { type Party, type Plan, tagLabel } from "@/lib/guest-list/model";
 
 import { usePlanStore } from "./plan-store";
 import { Modal, SeatBadge, haptic } from "./ui";
@@ -61,7 +61,9 @@ export function CompareParties({ plan, keep, other, otherLabel }: { plan: Plan; 
 
   const guests = combineGuests(keep, other);
   const before = new Map(keep.guests.map((g) => [g.id, g.name]));
-  const changed = guests.filter((g: Guest) => before.get(g.id) !== g.name).map((g) => g.name);
+  const added = guests.filter((g) => !before.has(g.id)).map((g) => g.name);
+  const renamed = guests.filter((g) => before.has(g.id) && before.get(g.id) !== g.name).map((g) => `${before.get(g.id)} becomes ${g.name}`);
+  const effects = [...renamed, ...(added.length > 0 ? [`${keep.name} gets ${listNames(added)}, making ${plural(guests.length, "guest", "guests")}`] : [])];
   const place = position.get(keep.id);
   return (
     <div className="space-y-3">
@@ -70,9 +72,8 @@ export function CompareParties({ plan, keep, other, otherLabel }: { plan: Plan; 
         <PartyFacts plan={plan} party={other} label={otherLabel ?? at(other)} matched={new Set(pairs.map((p) => p.a))} />
       </div>
       <p className="rounded-lg bg-muted/60 px-3.5 py-3 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">If you combine them,</span> {keep.name}{" "}
-        {changed.length > 0 ? `gets ${listNames(changed)}, making ${plural(guests.length, "guest", "guests")}` : "already has everyone, so its guests don't change"}
-        {place ? `, and stays at #${place}.` : "."}
+        <span className="font-medium text-foreground">If you combine them,</span>{" "}
+        {effects.length > 0 ? listNames(effects) : `${keep.name} already has everyone, so its guests don't change`}.{place ? ` It stays at #${place}.` : ""}
       </p>
     </div>
   );

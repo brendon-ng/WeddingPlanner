@@ -187,9 +187,12 @@ function compareFirst(a: string, b: string): Closeness {
   return within(a, b, slips(a, b)) ? "typo" : null;
 }
 
-function compareSurnames(a: string[], b: string[]): Closeness {
+/** "initial": one is only the other's first letter ("Charlie T"). "cut": its first two or three ("Charlie Tsu"), which could also be a short surname. */
+function compareSurnames(a: string[], b: string[]): Closeness | "initial" | "cut" {
   const la = a[a.length - 1];
   const lb = b[b.length - 1];
+  const [short, long] = la.length < lb.length ? [la, lb] : [lb, la];
+  if (short.length < long.length && short.length <= 3 && long.startsWith(short)) return short.length === 1 ? "initial" : "cut";
   // Either's last name anywhere in the other covers double-barrelled and added married names.
   if (la === lb || (la.length > 2 && b.includes(la)) || (lb.length > 2 && a.includes(lb))) return "same";
   return Math.min(la.length, lb.length) >= 4 && within(la, lb, slips(la, lb)) ? "typo" : null;
@@ -212,7 +215,7 @@ function comparePeople(a: Person, b: Person, pa: Profile, pb: Profile): "sure" |
     if (!last) return null;
     const first = compareFirst(a.first, b.first);
     if (!first) return last === "same" && (a.first.length === 1 || b.first.length === 1) && a.first[0] === b.first[0] ? "maybe" : null;
-    return generations || (first === "typo" && last === "typo") ? "maybe" : "sure";
+    return generations || last === "cut" || (first === "typo" && last !== "same") ? "maybe" : "sure";
   }
   const first = compareFirst(a.first, b.first);
   if (!first || (first === "typo" && Math.min(a.first.length, b.first.length) < 6)) return null;
@@ -220,7 +223,7 @@ function comparePeople(a: Person, b: Person, pa: Profile, pb: Profile): "sure" |
   const known = a.rest.length ? a.rest.map(stem) : b.rest.length ? b.rest.map(stem) : null;
   const bareParty = a.rest.length ? pb : pa;
   if (known) {
-    if (known.some((k) => bareParty.surnames.has(k))) return "sure";
+    if (known.some((k) => bareParty.surnames.has(k) || (k.length === 1 && [...bareParty.surnames].some((n) => n.startsWith(k))))) return "sure";
     return bareParty.family ? null : "maybe";
   }
   const shared = [...pa.surnames].some((s) => pb.surnames.has(s));
@@ -342,7 +345,10 @@ export function combineGuests(keep: Party, extra: Party): Guest[] {
   for (const { a, b } of match?.pairs ?? []) {
     matched.add(a);
     const fuller = extra.guests[a].name.trim();
-    if (words(fuller).length > words(out[b].name).length && words(out[b].name).length === 1) out[b].name = fuller;
+    const [now, then] = [words(out[b].name), words(fuller)];
+    // "Priya" becomes "Priya Shah", and "Charlie T" becomes "Charlie Tsunoda".
+    const cutShort = now.length === 1 ? then.length > 1 : now[now.length - 1].length === 1 && then.length > 1 && then[then.length - 1].length > 1;
+    if (cutShort) out[b].name = fuller;
   }
   const slots = extra.guests.filter(isSlot);
   let open = out.filter(isSlot).length - slots.length;
@@ -370,8 +376,8 @@ export type Combined = { keep: Party; keepAt: number; drop: Party; dropAt: numbe
 const rankOf = (plan: Plan, p: Party) => (plan.ranks[p.listId] ?? []).indexOf(p.id);
 
 /**
- * Folds `drop` into the party `keepId`, which keeps its name and its place in
- * the ranking. `drop` may already be on the list or just be on its way in.
+ * Folds `drop` into the party `keepId`, which keeps its name (or a fuller
+ * spelling of it) and its place in the ranking. `drop` may already be on the list or just be on its way in.
  * Empty details (tags, note) are filled from `drop`, except a tag that would
  * move a placed party to another list.
  */
@@ -379,7 +385,10 @@ export function combineParties(plan: Plan, keepId: string, drop: Party): { plan:
   const keep = plan.parties.find((p) => p.id === keepId);
   if (!keep || keep.id === drop.id) return null;
   const combined = { keep, keepAt: rankOf(plan, keep), drop, dropAt: rankOf(plan, drop) };
-  let next: Party = { ...keep, guests: combineGuests(keep, drop) };
+  const guests = combineGuests(keep, drop);
+  // A party named after a guest whose name just got fuller follows it.
+  const namesake = keep.guests.findIndex((g) => words(g.name).join(" ") === words(keep.name).join(" "));
+  let next: Party = { ...keep, name: namesake >= 0 && !isSlot(guests[namesake]) ? guests[namesake].name : keep.name, guests };
   for (const tag of ["whose", "relation"] as const) {
     if (next[tag] || !drop[tag]) continue;
     const tagged = { ...next, [tag]: drop[tag] };
